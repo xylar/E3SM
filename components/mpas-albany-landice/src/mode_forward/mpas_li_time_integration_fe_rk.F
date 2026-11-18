@@ -114,6 +114,8 @@ module li_time_integration_fe_rk
       logical, pointer :: config_restore_calving_front, &
                           config_restore_calving_front_prevent_retreat
       logical, pointer :: config_calculate_damage
+      logical, pointer :: config_ocean_melt_fraction_coupling
+      real (kind=RKIND), dimension(:), pointer :: oceanMeltRemovalPending
       logical, pointer :: config_finalize_damage_after_advection
       logical, pointer :: config_update_velocity_before_calving
       character (len=StrKIND), pointer :: config_thickness_advection, &
@@ -586,6 +588,15 @@ module li_time_integration_fe_rk
       basalMassBalApplied(:) = basalMassBalAccum(:)
       groundedBasalMassBalApplied(:) = groundedBasalMassBalAccum(:)
       floatingBasalMassBalApplied(:) = floatingBasalMassBalAccum(:)
+      ! the ice the ocean melted, removed at the start of the coupling
+      ! interval, counts in the interval's first time step
+      call mpas_pool_get_config(liConfigs, 'config_ocean_melt_fraction_coupling', config_ocean_melt_fraction_coupling)
+      if (config_ocean_melt_fraction_coupling) then
+         call mpas_pool_get_array(geometryPool, 'oceanMeltRemovalPending', oceanMeltRemovalPending)
+         basalMassBalApplied(:) = basalMassBalApplied(:) - oceanMeltRemovalPending(:) / deltatFull
+         floatingBasalMassBalApplied(:) = floatingBasalMassBalApplied(:) - oceanMeltRemovalPending(:) / deltatFull
+         oceanMeltRemovalPending(:) = 0.0_RKIND
+      endif
       fluxAcrossGroundingLine(:) = fluxAcrossGroundingLineAccum(:)
       fluxAcrossGroundingLineOnCells(:) = fluxAcrossGroundingLineOnCellsAccum(:)
       calvingThickness(:) = calvingThicknessAccum(:)
