@@ -258,20 +258,22 @@ Organized by task. Each subdirectory has a short landing page.
   mean).
 - **Configuration**: the YAML file and how `buildnml` layers it in a coupled
   case; time management (calendar, start type and time, stop type and
-  criterion); time stepping choices, including split-explicit; parallel layout
-  (decomposition and I/O tasks); and the generated **configuration reference**
-  (§6.7).
+  criterion); time stepping choices, including split-explicit; the physics
+  and numerics options (below); parallel layout (decomposition and I/O
+  tasks); and the generated **configuration reference** (§6.7).
+  - **Physics and numerics**: one page per user-facing choice (tendency
+    terms, tracers, advection, horizontal mixing and its mesh scaling,
+    pressure gradient, vertical coordinate, vertical mixing, KPP
+    boundary-layer mixing, submesoscale eddies, Rayleigh damping, equation
+    of state, surface forcing, frazil), each stating what can be set and
+    linking the Technical Guide for what it means. These are configuration
+    options like any other, so they sit within Configuration rather than
+    beside it.
 - **Input and output**: I/O streams; mesh-file requirements, both the MPAS
   mesh specification and what Omega adds to it (such as the Earth radius a
   spherical mesh must use); initial conditions and restarts; available fields,
   groups and metadata (including fill values and inactive layers); analysis
   and diagnostics.
-- **Model options**: one page per user-facing choice about the physics and
-  numerics (tendency terms, tracers, advection, horizontal mixing and its mesh
-  scaling, pressure gradient, vertical coordinate, vertical mixing, KPP
-  boundary-layer mixing, submesoscale eddies, Rayleigh damping, equation of
-  state, surface forcing, frazil), each stating what can be set and linking the
-  Technical Guide for what it means.
 - **Tutorials** (placeholder). Standalone tutorials belong mostly to Polaris
   and will be linked; coupled E3SM tutorials may live here.
 
@@ -375,7 +377,7 @@ documentation page.
 ```
 doc/
   index.md              landing: what Omega is, how the docs are organized
-  userGuide/            index.md + build/ run/ config/ io/ model/ tutorials/
+  userGuide/            index.md + build/ run/ config/ (+ config/model/) io/ tutorials/
   devGuide/             index.md + gettingStarted/ contributing/ framework/ model/ howto/
   techGuide/            index.md + equations/ discretization/ physics/ + Bibliography.md, references.bib
   design/               index.md + existing documents, Template.md

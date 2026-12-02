@@ -19,7 +19,7 @@
     <script src="../../_static/js/theme.js"></script>
     <link rel="index" title="Index" href="../../genindex.html" />
     <link rel="search" title="Search" href="../../search.html" />
-    <link rel="next" title="Parallel Layout" href="Parallel.html" />
+    <link rel="next" title="Physics and Numerics" href="model/index.html" />
     <link rel="prev" title="Time Stepping" href="TimeStepping.html" />
     <link href="../../_static/style.css" rel="stylesheet" type="text/css">
     <meta name="doc-version" content="develop">
@@ -55,18 +55,16 @@
 <li class="toctree-l2"><a class="reference internal" href="../run/index.html">Running Omega</a></li>
 <li class="toctree-l2 current"><a class="reference internal" href="index.html">Configuration</a><ul class="current">
 <li class="toctree-l3"><a class="reference internal" href="TimeManagement.html">Time Management</a></li>
-<li class="toctree-l3"><a class="reference internal" href="TimeStepping.html">Time Stepping</a></li>
-<li class="toctree-l3 current"><a class="current reference internal" href="#">Split Time Stepping</a><ul>
-<li class="toctree-l4"><a class="reference internal" href="#configuration">Configuration</a></li>
-<li class="toctree-l4"><a class="reference internal" href="#state-variables-and-restart">State variables and restart</a></li>
+<li class="toctree-l3 current"><a class="reference internal" href="TimeStepping.html">Time Stepping</a><ul class="current">
+<li class="toctree-l4 current"><a class="current reference internal" href="#">Split Time Stepping</a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="model/index.html">Physics and Numerics</a></li>
 <li class="toctree-l3"><a class="reference internal" href="Parallel.html">Parallel Layout</a></li>
 <li class="toctree-l3"><a class="reference internal" href="Reference.html">Configuration Reference</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../io/index.html">Input and Output</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../model/index.html">Model Options</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/index.html">Tutorials</a></li>
 </ul>
 </li>
@@ -91,6 +89,7 @@
       <li><a href="../../index.html" class="icon icon-home" aria-label="Home"></a></li>
           <li class="breadcrumb-item"><a href="../index.html">User Guide</a></li>
           <li class="breadcrumb-item"><a href="index.html">Configuration</a></li>
+          <li class="breadcrumb-item"><a href="TimeStepping.html">Time Stepping</a></li>
       <li class="breadcrumb-item active">Split Time Stepping</li>
       <li class="wy-breadcrumbs-aside">
             <a href="../../_sources/userGuide/config/SplitTimeStepping.md.txt" rel="nofollow"> View page source</a>
@@ -234,7 +233,7 @@ The barotropic subcycle uses the extra halo layers to communicate only once
 per subcycle. This is checked when the barotropic update is first called; see <a class="reference internal" href="Parallel.html#omega-user-config-parallel"><span class="std std-ref">Domain Decomposition</span></a>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">SSHTendencyEnable</span></code> in the <code class="docutils literal notranslate"><span class="pre">Tendencies</span></code> section must be false, which is also
 the default. The split time stepper computes the barotropic pressure gradient
-itself. This is checked at initialization; see <a class="reference internal" href="../model/Tendencies.html#omega-user-model-tendencies"><span class="std std-ref">Tendency Terms</span></a>.</p></li>
+itself. This is checked at initialization; see <a class="reference internal" href="model/Tendencies.html#omega-user-model-tendencies"><span class="std std-ref">Tendency Terms</span></a>.</p></li>
 </ul>
 </section>
 </section>
@@ -287,7 +286,7 @@ unused.</p>
           </div>
           <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
         <a href="TimeStepping.html" class="btn btn-neutral float-left" title="Time Stepping" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
-        <a href="Parallel.html" class="btn btn-neutral float-right" title="Parallel Layout" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+        <a href="model/index.html" class="btn btn-neutral float-right" title="Physics and Numerics" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
     </div>
 
   <hr/>

@@ -62,7 +62,6 @@
 <li class="toctree-l3"><a class="reference internal" href="Analysis.html">Analysis</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../model/index.html">Model Options</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/index.html">Tutorials</a></li>
 </ul>
 </li>
@@ -107,7 +106,7 @@ initial-condition file and written to restart files.
 The class contains a method to update the time levels for the state variables between timesteps.
 This involves a halo update, time level index update, and updating the <code class="docutils literal notranslate"><span class="pre">IOFields</span></code> data references.</p>
 <p>The relative pressure at the top of the ocean column, <code class="docutils literal notranslate"><span class="pre">SurfacePressure</span></code>, is owned by the
-<a class="reference internal" href="../model/VerticalCoordinate.html#omega-user-model-vertical-coordinate"><span class="std std-ref">vertical coordinate</span></a> rather than the <code class="docutils literal notranslate"><span class="pre">OceanState</span></code>, since it is the top
+<a class="reference internal" href="../config/model/VerticalCoordinate.html#omega-user-model-vertical-coordinate"><span class="std std-ref">vertical coordinate</span></a> rather than the <code class="docutils literal notranslate"><span class="pre">OceanState</span></code>, since it is the top
 boundary condition of the pressure field. It is still registered in the <code class="docutils literal notranslate"><span class="pre">State</span></code> and <code class="docutils literal notranslate"><span class="pre">Restart</span></code>
 field groups, so it continues to be written to restart files and read from the initial-condition
 and restart files when present; if it is absent, it defaults to zero.</p>

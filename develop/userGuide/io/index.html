@@ -62,7 +62,6 @@
 <li class="toctree-l3"><a class="reference internal" href="Analysis.html">Analysis</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../model/index.html">Model Options</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/index.html">Tutorials</a></li>
 </ul>
 </li>
@@ -100,7 +99,9 @@
 <span id="omega-user-io"></span><h1>Input and Output<a class="headerlink" href="#input-and-output" title="Permalink to this heading"></a></h1>
 <p>What Omega reads and writes: the streams that control files, what a mesh file
 must contain, initial conditions and restarts, the fields available for
-output, and the analysis that Omega computes while it runs.</p>
+output, and the analysis that Omega computes while it runs. Which MPI tasks
+read and write files, and in what format, is set in
+<a class="reference internal" href="../config/Parallel.html#omega-user-config-parallel-io"><span class="std std-ref">Parallel I/O</span></a>.</p>
 <div class="toctree-wrapper compound">
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="Streams.html">I/O Streams</a></li>

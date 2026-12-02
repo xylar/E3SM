@@ -441,20 +441,25 @@ outputs of a run (log files, timing files, error messages and what they
 mean).</p></li>
 <li><p><strong>Configuration</strong>: the YAML file and how <code class="docutils literal notranslate"><span class="pre">buildnml</span></code> layers it in a coupled
 case; time management (calendar, start type and time, stop type and
-criterion); time stepping choices, including split-explicit; parallel layout
-(decomposition and I/O tasks); and the generated <strong>configuration reference</strong>
-(§6.7).</p></li>
+criterion); time stepping choices, including split-explicit; the physics
+and numerics options (below); parallel layout (decomposition and I/O
+tasks); and the generated <strong>configuration reference</strong> (§6.7).</p>
+<ul>
+<li><p><strong>Physics and numerics</strong>: one page per user-facing choice (tendency
+terms, tracers, advection, horizontal mixing and its mesh scaling,
+pressure gradient, vertical coordinate, vertical mixing, KPP
+boundary-layer mixing, submesoscale eddies, Rayleigh damping, equation
+of state, surface forcing, frazil), each stating what can be set and
+linking the Technical Guide for what it means. These are configuration
+options like any other, so they sit within Configuration rather than
+beside it.</p></li>
+</ul>
+</li>
 <li><p><strong>Input and output</strong>: I/O streams; mesh-file requirements, both the MPAS
 mesh specification and what Omega adds to it (such as the Earth radius a
 spherical mesh must use); initial conditions and restarts; available fields,
 groups and metadata (including fill values and inactive layers); analysis
 and diagnostics.</p></li>
-<li><p><strong>Model options</strong>: one page per user-facing choice about the physics and
-numerics (tendency terms, tracers, advection, horizontal mixing and its mesh
-scaling, pressure gradient, vertical coordinate, vertical mixing, KPP
-boundary-layer mixing, submesoscale eddies, Rayleigh damping, equation of
-state, surface forcing, frazil), each stating what can be set and linking the
-Technical Guide for what it means.</p></li>
 <li><p><strong>Tutorials</strong> (placeholder). Standalone tutorials belong mostly to Polaris
 and will be linked; coupled E3SM tutorials may live here.</p></li>
 </ul>
@@ -554,7 +559,7 @@ documentation page.</p>
 <h3>6.6 Directory layout, naming and anchors<a class="headerlink" href="#directory-layout-naming-and-anchors" title="Permalink to this heading"></a></h3>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">doc</span><span class="o">/</span>
   <span class="n">index</span><span class="o">.</span><span class="n">md</span>              <span class="n">landing</span><span class="p">:</span> <span class="n">what</span> <span class="n">Omega</span> <span class="ow">is</span><span class="p">,</span> <span class="n">how</span> <span class="n">the</span> <span class="n">docs</span> <span class="n">are</span> <span class="n">organized</span>
-  <span class="n">userGuide</span><span class="o">/</span>            <span class="n">index</span><span class="o">.</span><span class="n">md</span> <span class="o">+</span> <span class="n">build</span><span class="o">/</span> <span class="n">run</span><span class="o">/</span> <span class="n">config</span><span class="o">/</span> <span class="n">io</span><span class="o">/</span> <span class="n">model</span><span class="o">/</span> <span class="n">tutorials</span><span class="o">/</span>
+  <span class="n">userGuide</span><span class="o">/</span>            <span class="n">index</span><span class="o">.</span><span class="n">md</span> <span class="o">+</span> <span class="n">build</span><span class="o">/</span> <span class="n">run</span><span class="o">/</span> <span class="n">config</span><span class="o">/</span> <span class="p">(</span><span class="o">+</span> <span class="n">config</span><span class="o">/</span><span class="n">model</span><span class="o">/</span><span class="p">)</span> <span class="n">io</span><span class="o">/</span> <span class="n">tutorials</span><span class="o">/</span>
   <span class="n">devGuide</span><span class="o">/</span>             <span class="n">index</span><span class="o">.</span><span class="n">md</span> <span class="o">+</span> <span class="n">gettingStarted</span><span class="o">/</span> <span class="n">contributing</span><span class="o">/</span> <span class="n">framework</span><span class="o">/</span> <span class="n">model</span><span class="o">/</span> <span class="n">howto</span><span class="o">/</span>
   <span class="n">techGuide</span><span class="o">/</span>            <span class="n">index</span><span class="o">.</span><span class="n">md</span> <span class="o">+</span> <span class="n">equations</span><span class="o">/</span> <span class="n">discretization</span><span class="o">/</span> <span class="n">physics</span><span class="o">/</span> <span class="o">+</span> <span class="n">Bibliography</span><span class="o">.</span><span class="n">md</span><span class="p">,</span> <span class="n">references</span><span class="o">.</span><span class="n">bib</span>
   <span class="n">design</span><span class="o">/</span>               <span class="n">index</span><span class="o">.</span><span class="n">md</span> <span class="o">+</span> <span class="n">existing</span> <span class="n">documents</span><span class="p">,</span> <span class="n">Template</span><span class="o">.</span><span class="n">md</span>

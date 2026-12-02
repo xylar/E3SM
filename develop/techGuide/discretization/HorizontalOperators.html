@@ -122,7 +122,7 @@ with its result.</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">InterpCellToEdge</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">VectorReconOnCell</span></code></p></li>
 </ul>
-<p>There are no user-configurable options; the method for <code class="docutils literal notranslate"><span class="pre">InterpCellToEdge</span></code> is located in <a class="reference internal" href="../../userGuide/model/Forcing.html#omega-user-forcing-sfc-stress"><span class="std std-ref">Surface Stress Forcing</span></a>.</p>
+<p>There are no user-configurable options; the method for <code class="docutils literal notranslate"><span class="pre">InterpCellToEdge</span></code> is located in <a class="reference internal" href="../../userGuide/config/model/Forcing.html#omega-user-forcing-sfc-stress"><span class="std std-ref">Surface Stress Forcing</span></a>.</p>
 <section id="interpolate-cells-to-edges">
 <span id="omega-user-horz-operators-interp"></span><h2>Interpolate cells to edges<a class="headerlink" href="#interpolate-cells-to-edges" title="Permalink to this heading"></a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">InterpCellToEdge</span></code> contains two methods shown in <a class="reference internal" href="#fig-interp"><span class="std std-numref">Fig. 10</span></a>:</p>
@@ -140,7 +140,7 @@ with its result.</p>
 fields, along with their required ordering, are defined in the
 <a class="reference internal" href="MpasMesh.html#omega-tech-mpas-mesh"><span class="std std-ref">MPAS mesh specification</span></a>; see in particular
 <a class="reference internal" href="MpasMesh.html#omega-tech-mpas-mesh-connectivity-ordering"><span class="std std-ref">Connectivity and ordering requirements</span></a>.</p>
-<p>The isotropic interpolation has been shown to be less accurate than the anisotropic method, with higher error about pentagons, and should be used only when spatial smoothing is desired, e.g., in the context of wind stress coupling where both <code class="docutils literal notranslate"><span class="pre">SfcStressZonal</span></code> and <code class="docutils literal notranslate"><span class="pre">SfcStressMeridional</span></code> are interpolated from cells to edges, see <a class="reference internal" href="../../userGuide/model/Forcing.html#omega-user-forcing-sfc-stress"><span class="std std-ref">Surface Stress Forcing</span></a>.</p>
+<p>The isotropic interpolation has been shown to be less accurate than the anisotropic method, with higher error about pentagons, and should be used only when spatial smoothing is desired, e.g., in the context of wind stress coupling where both <code class="docutils literal notranslate"><span class="pre">SfcStressZonal</span></code> and <code class="docutils literal notranslate"><span class="pre">SfcStressMeridional</span></code> are interpolated from cells to edges, see <a class="reference internal" href="../../userGuide/config/model/Forcing.html#omega-user-forcing-sfc-stress"><span class="std std-ref">Surface Stress Forcing</span></a>.</p>
 </section>
 </section>
 

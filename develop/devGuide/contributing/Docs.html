@@ -151,7 +151,7 @@ written says what belongs there and links the issue that tracks it.</p></li>
 <tbody>
 <tr class="row-even"><td><p>User Guide (<code class="docutils literal notranslate"><span class="pre">userGuide/</span></code>)</p></td>
 <td><p>How do I set up and run Omega, and what can I control?</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">build/</span></code>, <code class="docutils literal notranslate"><span class="pre">run/</span></code>, <code class="docutils literal notranslate"><span class="pre">config/</span></code>, <code class="docutils literal notranslate"><span class="pre">io/</span></code>, <code class="docutils literal notranslate"><span class="pre">model/</span></code>, <code class="docutils literal notranslate"><span class="pre">tutorials/</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build/</span></code>, <code class="docutils literal notranslate"><span class="pre">run/</span></code>, <code class="docutils literal notranslate"><span class="pre">config/</span></code> (with the physics and numerics options in <code class="docutils literal notranslate"><span class="pre">config/model/</span></code>), <code class="docutils literal notranslate"><span class="pre">io/</span></code>, <code class="docutils literal notranslate"><span class="pre">tutorials/</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p>Developer Guide (<code class="docutils literal notranslate"><span class="pre">devGuide/</span></code>)</p></td>
 <td><p>How do I work on the code?</p></td>
@@ -189,8 +189,9 @@ page with its anchor and a level-1 title:</p>
 </pre></div>
 </div>
 <p>Anchors start with the guide’s prefix: <code class="docutils literal notranslate"><span class="pre">omega-user-&lt;section&gt;-&lt;page&gt;</span></code> in the
-User Guide, <code class="docutils literal notranslate"><span class="pre">omega-dev-&lt;page&gt;</span></code> in the Developer Guide, <code class="docutils literal notranslate"><span class="pre">omega-tech-&lt;page&gt;</span></code> in
-the Technical Guide and <code class="docutils literal notranslate"><span class="pre">omega-design-&lt;page&gt;</span></code> for design documents. Sphinx
+User Guide (<code class="docutils literal notranslate"><span class="pre">omega-user-model-&lt;page&gt;</span></code> for the physics and numerics options),
+<code class="docutils literal notranslate"><span class="pre">omega-dev-&lt;page&gt;</span></code> in the Developer Guide, <code class="docutils literal notranslate"><span class="pre">omega-tech-&lt;page&gt;</span></code> in the
+Technical Guide and <code class="docutils literal notranslate"><span class="pre">omega-design-&lt;page&gt;</span></code> for design documents. Sphinx
 treats anchors without regard to case, so two that differ only in case
 collide. Link to other pages with <code class="docutils literal notranslate"><span class="pre">{ref}`anchor`</span></code> or <code class="docutils literal notranslate"><span class="pre">[text](#anchor)</span></code>
 rather than a relative path to the Markdown file, so that links survive when
