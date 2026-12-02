@@ -1,0 +1,44 @@
+schema_version: 1
+requester: xylar
+pull_request: 734
+pr_head: a0e27d9b06e22a00b03ce1e4404ac0f92500a160
+base_branch: develop
+base_head: bf1c7994a546a707db078f79e9ba8eea23f5419f
+test_commit: d78beb3edbc543dfc951730fd300a75a20a2d311
+baseline:
+  commit: e17561c6b6ed371b6f5b7db27f355dc53a23a212
+  source: polaris-submodule
+  reason:
+  polaris_commit: 8bf7ed1207d5ef88f1a58ca7355b953a26320a0b
+polaris_commit: 8bf7ed1207d5ef88f1a58ca7355b953a26320a0b
+extra_merges: []
+rows:
+- machine: aurora
+  compiler: intel
+  mpi: mpich
+  template: aurora, intel, mpich
+- machine: aurora
+  compiler: intelgpu
+  mpi: mpich
+  template: aurora, intelgpu, mpich
+- machine: chrysalis
+  compiler: intel
+  mpi: openmpi
+  template: chrysalis, intel, openmpi
+- machine: frontier
+  compiler: craygnu
+  mpi: mpich
+  template: frontier, craygnu, mpich
+- machine: frontier
+  compiler: craygnu-mphipcc
+  mpi: mpich
+  template: frontier, craygnu-mphipcc, mpich
+- machine: pm-cpu
+  compiler: gnu
+  mpi: mpich
+  template: pm-cpu, gnu, mpich
+- machine: pm-gpu
+  compiler: gnugpu
+  mpi: mpich
+  template: pm-gpu, gnugpu, mpich
+notes:
