@@ -551,6 +551,30 @@ class Teos10Eos {
           });
    }
 
+   /// Calculate only the three first derivatives of the TEOS-10 specific
+   /// volume over the active layers of a cell, for callers that already hold
+   /// the specific volume from computeSpecVol. The derivatives come from
+   /// calcSpecVolAndDerivsAtPoint, so they are the same as those of
+   /// calcSpecVolAndDerivsOnCells; the specific volume it also returns is
+   /// discarded.
+   KOKKOS_FUNCTION void calcSpecVolDerivsOnCells(
+       Array2DReal SpecVolDCt, Array2DReal SpecVolDSa, Array2DReal SpecVolDP,
+       const TeamMember &Team, I4 ICell, const Array2DReal &ConservTemp,
+       const Array2DReal &AbsSalinity, const Array2DReal &Pressure) const {
+
+      const I4 KMin = MinLayerCell(ICell);
+      const I4 KMax = MaxLayerCell(ICell);
+
+      parallelForInner(
+          Team, Range{KMin, KMax}, INNER_LAMBDA(int K) {
+             Real SpecVolUnused;
+             calcSpecVolAndDerivsAtPoint(
+                 ConservTemp(ICell, K), AbsSalinity(ICell, K),
+                 Pressure(ICell, K), SpecVolUnused, SpecVolDCt(ICell, K),
+                 SpecVolDSa(ICell, K), SpecVolDP(ICell, K));
+          });
+   }
+
    /// Calculate 2nd derivative of Gibbs wrt pot temp at ref P for TEOS-10,
    /// from Absolute Salinity Sa [g/kg] and potential temperature Pt [degC]
    /// (as in GSW's gsw_gibbs_pt0_pt0)
@@ -797,6 +821,30 @@ class LinearEos {
           });
    }
 
+   /// Calculate only the three first derivatives of the linear specific
+   /// volume over the active layers of a cell, as calcSpecVolAndDerivsOnCells
+   /// does.
+   KOKKOS_FUNCTION void
+   calcSpecVolDerivsOnCells(Array2DReal SpecVolDCt, Array2DReal SpecVolDSa,
+                            Array2DReal SpecVolDP, const TeamMember &Team,
+                            I4 ICell, const Array2DReal &ConservTemp,
+                            const Array2DReal &AbsSalinity) const {
+
+      const I4 KMin = MinLayerCell(ICell);
+      const I4 KMax = MaxLayerCell(ICell);
+
+      parallelForInner(
+          Team, Range{KMin, KMax}, INNER_LAMBDA(int K) {
+             const Real Sv =
+                 1.0_Real / (RhoT0S0 + (DRhodT * ConservTemp(ICell, K) +
+                                        DRhodS * AbsSalinity(ICell, K)));
+
+             SpecVolDCt(ICell, K) = -DRhodT * Sv * Sv;
+             SpecVolDSa(ICell, K) = -DRhodS * Sv * Sv;
+             SpecVolDP(ICell, K)  = 0.0_Real;
+          });
+   }
+
  private:
    Array1DI4 MinLayerCell;
    Array1DI4 MaxLayerCell;
@@ -841,6 +889,25 @@ class ConstantEos {
       parallelForInner(
           Team, Range{KMin, KMax}, INNER_LAMBDA(int K) {
              SpecVol(ICell, K)    = 1.0_Real / RhoSw;
+             SpecVolDCt(ICell, K) = 0.0_Real;
+             SpecVolDSa(ICell, K) = 0.0_Real;
+             SpecVolDP(ICell, K)  = 0.0_Real;
+          });
+   }
+
+   /// The three first derivatives of the constant specific volume, which all
+   /// vanish
+   KOKKOS_FUNCTION void calcSpecVolDerivsOnCells(Array2DReal SpecVolDCt,
+                                                 Array2DReal SpecVolDSa,
+                                                 Array2DReal SpecVolDP,
+                                                 const TeamMember &Team,
+                                                 I4 ICell) const {
+
+      const I4 KMin = MinLayerCell(ICell);
+      const I4 KMax = MaxLayerCell(ICell);
+
+      parallelForInner(
+          Team, Range{KMin, KMax}, INNER_LAMBDA(int K) {
              SpecVolDCt(ICell, K) = 0.0_Real;
              SpecVolDSa(ICell, K) = 0.0_Real;
              SpecVolDP(ICell, K)  = 0.0_Real;
@@ -1047,6 +1114,15 @@ class Eos {
    void computeSpecVolAndDerivs(const Array2DReal &ConservTemp,
                                 const Array2DReal &AbsSalinity,
                                 const Array2DReal &Pressure);
+
+   /// Compute only the first derivatives of specific volume, into the
+   /// SpecVolDCt, SpecVolDSa and SpecVolDP members, leaving SpecVol as
+   /// computeSpecVol left it. The derivatives are the same as those of
+   /// computeSpecVolAndDerivs. For callers that need the derivatives less
+   /// often than the specific volume.
+   void computeSpecVolDerivs(const Array2DReal &ConservTemp,
+                             const Array2DReal &AbsSalinity,
+                             const Array2DReal &Pressure);
 
    /// Compute squared Brunt-Vaisala frequency for all cells/layers
    void computeBruntVaisalaFreqSq(const Array2DReal &ConservTemp,
