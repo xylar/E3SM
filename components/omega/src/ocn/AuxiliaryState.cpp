@@ -3,7 +3,6 @@
 #include "Error.h"
 #include "Field.h"
 #include "Logging.h"
-#include "PGrad.h"
 #include "Pacer.h"
 #include "SubmesoEddies.h"
 #include "Tendencies.h"
@@ -98,23 +97,13 @@ void AuxiliaryState::computeMomVertAux(const OceanState *State,
    VCoord->computePressure(PseudoThickCell, SurfacePressure);
    Pacer::stop("AuxState:computePressure", 3);
 
-   // compute specific volume. The FiniteVolume pressure gradient also needs
-   // the specific volume derivatives, which computeSpecVolAndDerivs supplies
-   // from the same single equation-of-state evaluation. It fills SpecVol as
-   // well, so it replaces rather than accompanies computeSpecVol; the branch
-   // is here so that a Centered run does not pay for the derivative
-   // arithmetic. The default PressureGrad instance is queried because the
-   // scheme is a model-wide choice and AuxiliaryState holds no PressureGrad.
-   const auto &PressureMid   = VCoord->PressureMid;
-   const PressureGrad *PGrad = PressureGrad::getDefault();
+   // compute specific volume. The FiniteVolume pressure gradient computes
+   // the specific volume derivatives it needs itself, since this is called
+   // more often per time step than the pressure gradient is.
+   const auto &PressureMid = VCoord->PressureMid;
    Pacer::start("AuxState:computeSpecVol", 3);
-   if (SpecVolDerivs && PGrad &&
-       PGrad->getType() == PressureGradType::FiniteVolume) {
-      EosInstance->computeSpecVolAndDerivs(ConservTemp, AbsSalinity,
-                                           PressureMid);
-   } else {
-      EosInstance->computeSpecVol(ConservTemp, AbsSalinity, PressureMid);
-   }
+   EosInstance->computeSpecVol(ConservTemp, AbsSalinity, PressureMid);
+   (void)SpecVolDerivs; // unused: the pressure gradient computes them
    Pacer::stop("AuxState:computeSpecVol", 3);
 
    // compute geometric height

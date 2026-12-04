@@ -312,6 +312,44 @@ void Eos::computeSpecVolAndDerivs(const Array2DReal &ConservTemp,
    countNegSalinity(AbsSalinity);
 }
 
+/// Compute only the first derivatives of specific volume for all cells/layers
+void Eos::computeSpecVolDerivs(const Array2DReal &ConservTemp,
+                               const Array2DReal &AbsSalinity,
+                               const Array2DReal &Pressure) {
+   OMEGA_SCOPE(LocSpecVolDCt, SpecVolDCt); /// Temperature derivative
+   OMEGA_SCOPE(LocSpecVolDSa, SpecVolDSa); /// Salinity derivative
+   OMEGA_SCOPE(LocSpecVolDP, SpecVolDP);   /// Pressure derivative
+   OMEGA_SCOPE(LocComputeSpecVolLinear, ComputeSpecVolLinear);
+   OMEGA_SCOPE(LocComputeSpecVolTeos10, ComputeSpecVolTeos10);
+   OMEGA_SCOPE(LocComputeSpecVolConstant, ComputeSpecVolConstant);
+
+   /// Dispatch to the correct EOS calculation
+   if (EosChoice == EosType::LinearEos) {
+      parallelForOuter(
+          "eos-derivs-only-linear", {Mesh->NCellsAll},
+          KOKKOS_LAMBDA(I4 ICell, const TeamMember &Team) {
+             LocComputeSpecVolLinear.calcSpecVolDerivsOnCells(
+                 LocSpecVolDCt, LocSpecVolDSa, LocSpecVolDP, Team, ICell,
+                 ConservTemp, AbsSalinity);
+          });
+   } else if (EosChoice == EosType::Teos10Eos) {
+      parallelForOuter(
+          "eos-derivs-only-teos10", {Mesh->NCellsAll},
+          KOKKOS_LAMBDA(I4 ICell, const TeamMember &Team) {
+             LocComputeSpecVolTeos10.calcSpecVolDerivsOnCells(
+                 LocSpecVolDCt, LocSpecVolDSa, LocSpecVolDP, Team, ICell,
+                 ConservTemp, AbsSalinity, Pressure);
+          });
+   } else if (EosChoice == EosType::ConstantEos) {
+      parallelForOuter(
+          "eos-derivs-only-constant", {Mesh->NCellsAll},
+          KOKKOS_LAMBDA(I4 ICell, const TeamMember &Team) {
+             LocComputeSpecVolConstant.calcSpecVolDerivsOnCells(
+                 LocSpecVolDCt, LocSpecVolDSa, LocSpecVolDP, Team, ICell);
+          });
+   }
+}
+
 /// Compute squared Brunt-Vaisala frequency for all cells/layers
 void Eos::computeBruntVaisalaFreqSq(const Array2DReal &ConservTemp,
                                     const Array2DReal &AbsSalinity,

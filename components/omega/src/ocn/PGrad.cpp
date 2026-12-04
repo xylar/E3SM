@@ -616,7 +616,7 @@ void PressureGrad::computePressureGrad(
     const Array2DReal &PressureInterface, const Array2DReal &SpecVol,
     const Array2DReal &GeomZInterface, const Array2DReal &PseudoThick,
     const Array2DReal &ConservTemp, const Array2DReal &AbsSalinity,
-    const Eos *EqState) const {
+    Eos *EqState) const {
 
    OMEGA_SCOPE(LocCenteredPGrad, CenteredPGrad);
    OMEGA_SCOPE(LocFiniteVolumePGrad, FiniteVolumePGrad);
@@ -650,6 +650,13 @@ void PressureGrad::computePressureGrad(
 
       // The per-cell reconstruction slopes are formed once and reused across
       // each cell's edges; the per-edge work is polynomial arithmetic on them
+      // The specific volume derivatives at layer centers, from the same
+      // state as the specific volume. Only this scheme needs them, and it
+      // needs them only as often as the pressure gradient is computed.
+      Pacer::start("PGrad:specVolDerivs", 3);
+      EqState->computeSpecVolDerivs(ConservTemp, AbsSalinity, PressureMid);
+      Pacer::stop("PGrad:specVolDerivs", 3);
+
       Pacer::start("PGrad:reconSlopes", 3);
       computeReconSlopes(ConservTemp, AbsSalinity, PressureMid);
       Pacer::stop("PGrad:reconSlopes", 3);
