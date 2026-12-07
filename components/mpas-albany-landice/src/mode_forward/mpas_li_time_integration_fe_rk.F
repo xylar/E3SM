@@ -2041,7 +2041,9 @@ module li_time_integration_fe_rk
 !>  same fraction, the basin's floating ice over its debt, but never more
 !>  than all of it.  A basin with debt and no floating ice keeps its debt,
 !>  which is logged as unrepayable and tried again in the next coupling
-!>  interval.  Every cell must belong to a basin numbered from 1.  The
+!>  interval.  Basins are numbered from 1; 0 means no basin.  A cell with
+!>  no basin that holds floating ice or debt the neighbors could not repay
+!>  stops the run with a message naming the cell.  The
 !>  repaid ice is removed from the base of each column, recorded in
 !>  oceanMeltDebtBasinRepaidThickness and oceanMeltDebtRepaidThickness, and
 !>  added to the applied basal mass balance with the rest of the interval's
@@ -2058,7 +2060,7 @@ module li_time_integration_fe_rk
       real (kind=RKIND), dimension(:), pointer :: oceanMeltDebt, oceanMeltDebtRepaidThickness, &
                                                   oceanMeltDebtBasinRepaidThickness, &
                                                   oceanMeltRemovalPending, thickness, areaCell
-      integer, dimension(:), pointer :: cellMask, basinId
+      integer, dimension(:), pointer :: cellMask, basinId, indexToCellID
       real (kind=RKIND), pointer :: config_ice_density
       integer, pointer :: nCells, nCellsSolve
       real (kind=RKIND), dimension(:), allocatable :: localOwed, localIce, globalOwed, globalIce, &
@@ -2066,37 +2068,51 @@ module li_time_integration_fe_rk
       real (kind=RKIND), dimension(2) :: localSums, globalSums
       real (kind=RKIND) :: owedTotal, iceTotal, unrepayable, deficit
       character (len=StrKIND) :: message
-      integer :: i, iBasin, nBasins, localMaxId, localMinId, globalMinId, emptyBasins, err_tmp
+      integer :: i, iBasin, nBasins, localMaxId, localBadCell, globalBadCell, localBadCount, &
+                 globalBadCount, emptyBasins, err_tmp
 
       err = 0
       localSums(:) = 0.0_RKIND
       call mpas_pool_get_config(liConfigs, 'config_ice_density', config_ice_density)
 
-      ! every owned cell must belong to a basin; the basins are numbered
-      ! from 1 up to the largest label
+      ! the basins are numbered from 1 up to the largest label; a cell with
+      ! no basin (0) is an error only if it holds floating ice or debt
       localMaxId = 0
-      localMinId = huge(localMinId)
+      localBadCell = huge(localBadCell)
+      localBadCount = 0
       block => domain % blocklist
       do while (associated(block))
          call mpas_pool_get_subpool(block % structs, 'mesh', meshPool)
          call mpas_pool_get_subpool(block % structs, 'geometry', geometryPool)
          call mpas_pool_get_dimension(meshPool, 'nCellsSolve', nCellsSolve)
+         call mpas_pool_get_array(meshPool, 'indexToCellID', indexToCellID)
+         call mpas_pool_get_array(geometryPool, 'cellMask', cellMask)
+         call mpas_pool_get_array(geometryPool, 'oceanMeltDebt', oceanMeltDebt)
          call mpas_pool_get_array(geometryPool, oceanMeltDebtBasinField, basinId)
          do i = 1, nCellsSolve
             localMaxId = max(localMaxId, basinId(i))
-            localMinId = min(localMinId, basinId(i))
+            if ((basinId(i) < 1) .and. (li_mask_is_floating_ice(cellMask(i)) &
+                                        .or. (oceanMeltDebt(i) > 0.0_RKIND))) then
+               localBadCount = localBadCount + 1
+               localBadCell = min(localBadCell, indexToCellID(i))
+            endif
          end do
          block => block % next
       end do
       call mpas_dmpar_max_int(domain % dminfo, localMaxId, nBasins)
-      call mpas_dmpar_min_int(domain % dminfo, localMinId, globalMinId)
-      if (globalMinId < 1) then
-         call mpas_log_write(trim(oceanMeltDebtBasinField) // ' must be at least 1 on every cell ' // &
-                             "if config_ocean_melt_debt_redistribution is 'basin'; the smallest is $i", &
-                             MPAS_LOG_ERR, intArgs=(/globalMinId/))
+      call mpas_dmpar_sum_int(domain % dminfo, localBadCount, globalBadCount)
+      call mpas_dmpar_min_int(domain % dminfo, localBadCell, globalBadCell)
+      if (globalBadCount > 0) then
+         call mpas_log_write(trim(oceanMeltDebtBasinField) // ' is not a basin (less than 1) on $i cells ' // &
+                             'that hold floating ice or ocean-melt debt their neighbors could not repay, ' // &
+                             'the first being cell $i.  Every such cell needs a basin if ' // &
+                             "config_ocean_melt_debt_redistribution is 'basin'.", &
+                             MPAS_LOG_ERR, intArgs=(/globalBadCount, globalBadCell/))
+         call mpas_log_write('A cell with no basin holds floating ice or ocean-melt debt.', MPAS_LOG_CRIT)
          err = 1
          return
       endif
+      if (nBasins < 1) return
 
       allocate(localOwed(nBasins), localIce(nBasins), globalOwed(nBasins), globalIce(nBasins), &
                giveFraction(nBasins), clearFraction(nBasins))
@@ -2116,6 +2132,7 @@ module li_time_integration_fe_rk
          call mpas_pool_get_array(geometryPool, oceanMeltDebtBasinField, basinId)
          do i = 1, nCellsSolve
             iBasin = basinId(i)
+            if (iBasin < 1) cycle
             localOwed(iBasin) = localOwed(iBasin) + areaCell(i) * max(oceanMeltDebt(i), 0.0_RKIND)
             if (li_mask_is_floating_ice(cellMask(i))) then
                localIce(iBasin) = localIce(iBasin) &
@@ -2174,7 +2191,7 @@ module li_time_integration_fe_rk
             allocate(repayThickness(nCells+1))
             repayThickness(:) = 0.0_RKIND
             do i = 1, nCellsSolve
-               if (li_mask_is_floating_ice(cellMask(i))) then
+               if ((basinId(i) >= 1) .and. li_mask_is_floating_ice(cellMask(i))) then
                   repayThickness(i) = giveFraction(basinId(i)) * max(thickness(i), 0.0_RKIND)
                endif
             end do
@@ -2184,7 +2201,7 @@ module li_time_integration_fe_rk
             err = ior(err, err_tmp)
 
             do i = 1, nCellsSolve
-               if (oceanMeltDebt(i) > 0.0_RKIND) then
+               if ((basinId(i) >= 1) .and. (oceanMeltDebt(i) > 0.0_RKIND)) then
                   oceanMeltDebt(i) = oceanMeltDebt(i) * (1.0_RKIND - clearFraction(basinId(i)))
                endif
                ! any repayment the column could not give stays owed by the cell
