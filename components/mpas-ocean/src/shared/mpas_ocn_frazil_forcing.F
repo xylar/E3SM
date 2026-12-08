@@ -546,6 +546,13 @@ contains
       ! zero this step, not the value from the last step that formed frazil
       frazilIceFreshwaterFlux = 0.0_RKIND
 
+      ! and their accumulated frazil is unchanged.  The new time level holds
+      ! the previous step's values until it is set here, and the coupler
+      ! resets only the current one, so carry the current values forward.
+      accumulatedFrazilIceMassNew = accumulatedFrazilIceMassOld
+      accumulatedFrazilIceSalinityNew = accumulatedFrazilIceSalinityOld
+      accumulatedLandIceFrazilMassNew = accumulatedLandIceFrazilMassOld
+
       ! initialize frazil salinity conservation field
       lowSalinityFrazilIce = 0.0_RKIND
 
