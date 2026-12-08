@@ -3962,7 +3962,7 @@ contains
                                                landIceGlcEnthalpyPositive, &
                                                landIceGlcEnthalpyNegative, &
                                                areaCell
-   real (kind=RKIND), dimension(5) :: localMelt, globalMelt
+   real (kind=RKIND), dimension(7) :: localMelt, globalMelt
    character (len=StrKIND) :: meltMessage
 
    real (kind=RKIND) :: netFlux, frazilFlux, weight
@@ -4024,8 +4024,10 @@ contains
          ! ice instead.  Refreezing, frazil and the enthalpy of the interface
          ! melt and refreezing then go to glc per unit of the floating fraction
          ! glc exported with its latest export, so glc can apply them with the
-         ! floating mask it recorded for that export.  Only what glc's floating
-         ! fraction is too small to receive remains, which is not sent.
+         ! floating mask it recorded for that export.  What glc's floating
+         ! fraction is too small to receive is not sent.  Where no parity has
+         ! arrived from glc, refreezing and frazil go as Foxo_ismf, which is
+         ! not expected and is reported.
          if (config_glc_ice_shelf_coupling_cap_melt) then
             if (landIceGlcFloatingFraction(i) > config_glc_ice_shelf_coupling_min_floating_fraction &
                 .and. (landIceGlcMeltParity(i) /= 0.0_RKIND)) then
@@ -4051,6 +4053,16 @@ contains
             localMelt(2) = localMelt(2) + areaCell(i) * landIceGlcMeltFractionNegative(i) * landIceGlcMeltAvailable(i)
             localMelt(3) = localMelt(3) + areaCell(i) * landIceGlcAccretionPositive(i) * landIceGlcFloatingFraction(i)
             localMelt(4) = localMelt(4) + areaCell(i) * landIceGlcAccretionNegative(i) * landIceGlcFloatingFraction(i)
+            ! where glc's floating fraction can receive them but no parity has
+            ! arrived from glc, refreezing and frazil still go as Foxo_ismf,
+            ! which glc applies with its current floating mask.  glc's parity is
+            ! nonzero wherever glc covers the cell, so this is not expected;
+            ! count the cells and the mass so it is seen if it happens.
+            if (landIceGlcFloatingFraction(i) > config_glc_ice_shelf_coupling_min_floating_fraction &
+                .and. (landIceGlcMeltParity(i) == 0.0_RKIND) .and. (netFlux /= 0.0_RKIND)) then
+               localMelt(6) = localMelt(6) + 1.0_RKIND
+               localMelt(7) = localMelt(7) + areaCell(i) * netFlux * ocn_cpl_dt
+            end if
          else
             netFlux = avgLandIceFreshwaterFlux(i) - frazilFlux
             if (index_o2x_So_ismf_frac_pos > 0) o2x_o(index_o2x_So_ismf_frac_pos, n) = 0.0_RKIND
@@ -4097,7 +4109,7 @@ contains
    end do
 
    if (config_glc_ice_shelf_coupling_cap_melt) then
-      call mpas_dmpar_sum_real_array(domain % dminfo, 5, localMelt, globalMelt)
+      call mpas_dmpar_sum_real_array(domain % dminfo, 7, localMelt, globalMelt)
       write(meltMessage, '(a,es24.16,a,es24.16)') 'glc ice melted this interval (kg): positive-parity export ', &
          globalMelt(1), ', negative-parity export ', globalMelt(2)
       call mpas_log_write(trim(meltMessage))
@@ -4109,6 +4121,15 @@ contains
          'land-ice melt minus refreezing and frazil not sent to glc, where its floating fraction is too small (kg): ', &
          globalMelt(5)
       call mpas_log_write(trim(meltMessage))
+      write(meltMessage, '(a,i10,a,es24.16)') &
+         'refreezing and frazil sent to glc without an export parity, to be applied with ' // &
+         'glc''s current floating mask: cells ', nint(globalMelt(6)), ', kg (negative) ', globalMelt(7)
+      call mpas_log_write(trim(meltMessage))
+      if (globalMelt(6) > 0.0_RKIND) then
+         call mpas_log_write('glc sent no export parity in $i cells where its floating fraction can ' // &
+                             'receive refreezing and frazil; they go to glc as Foxo_ismf', &
+                             MPAS_LOG_WARN, intArgs=(/nint(globalMelt(6))/))
+      end if
    end if
 
 !-----------------------------------------------------------------------
