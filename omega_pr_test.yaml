@@ -1,0 +1,30 @@
+schema_version: 1
+requester: xylar
+pull_request: 750
+pr_head: 480fbac45634ff85b46537da287e717d416fc7ac
+base_branch: develop
+base_head: e49019cd2609bfd003b818617cf83153e8bdf208
+test_commit: 7972c9d7b2a6a9d0800acea485208de2bcf0fbef
+baseline:
+  commit: 7af181834e575bb69b4846b2e32a722af9107467
+  source: e49019cd26
+  reason: '#598 changed omega_pr results (https://github.com/E3SM-Project/Omega/pull/598#issuecomment-6258726884)
+    and has merged into develop since the commit Polaris pins'
+  polaris_commit: bb76335cedb99c83c21a5a5ebff595255459a36b
+polaris_commit: bb76335cedb99c83c21a5a5ebff595255459a36b
+extra_merges:
+- pull_request: 753
+  commit: aa011e840f5610d98e07fb5b14e01264e301c4d4
+  sides:
+  - test
+  - baseline
+rows:
+- machine: pm-gpu
+  compiler: gnugpu
+  mpi: mpich
+  template: pm-gpu, gnugpu, mpich
+- machine: aurora
+  compiler: intelgpu
+  mpi: mpich
+  template: aurora, intelgpu, mpich
+notes:
