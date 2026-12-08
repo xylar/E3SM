@@ -3956,8 +3956,13 @@ contains
                                                landIceGlcMeltFractionNegative, &
                                                landIceGlcFreezeMass, &
                                                landIceGlcMeltAvailable, &
+                                               landIceGlcMeltParity, &
+                                               landIceGlcAccretionPositive, &
+                                               landIceGlcAccretionNegative, &
+                                               landIceGlcEnthalpyPositive, &
+                                               landIceGlcEnthalpyNegative, &
                                                areaCell
-   real (kind=RKIND), dimension(2) :: localMelt, globalMelt
+   real (kind=RKIND), dimension(5) :: localMelt, globalMelt
    character (len=StrKIND) :: meltMessage
 
    real (kind=RKIND) :: netFlux, frazilFlux, weight
@@ -3995,40 +4000,76 @@ contains
          call mpas_pool_get_array(forcingPool, 'landIceGlcMeltFractionNegative', landIceGlcMeltFractionNegative)
          call mpas_pool_get_array(forcingPool, 'landIceGlcFreezeMass', landIceGlcFreezeMass)
          call mpas_pool_get_array(forcingPool, 'landIceGlcMeltAvailable', landIceGlcMeltAvailable)
+         call mpas_pool_get_array(forcingPool, 'landIceGlcMeltParity', landIceGlcMeltParity)
+         call mpas_pool_get_array(forcingPool, 'landIceGlcAccretionPositive', landIceGlcAccretionPositive)
+         call mpas_pool_get_array(forcingPool, 'landIceGlcAccretionNegative', landIceGlcAccretionNegative)
+         call mpas_pool_get_array(forcingPool, 'landIceGlcEnthalpyPositive', landIceGlcEnthalpyPositive)
+         call mpas_pool_get_array(forcingPool, 'landIceGlcEnthalpyNegative', landIceGlcEnthalpyNegative)
          call mpas_pool_get_array(meshPool, 'areaCell', areaCell)
       end if
 
       do i = 1, nCellsSolve
          n = n + 1
 
-         ! net mass flux out of the ice shelf per unit cell area: melt minus the
-         ! frazil that MPAS-Ocean passes to glc under land ice.  If the melt is
-         ! limited by glc's available ice, it goes to glc as fractions of that
-         ! ice instead, and only refreezing and frazil remain.
-         if (config_glc_ice_shelf_coupling_cap_melt) then
-            o2x_o(index_o2x_So_ismf_frac_pos, n) = landIceGlcMeltFractionPositive(i) / ocn_cpl_dt
-            o2x_o(index_o2x_So_ismf_frac_neg, n) = landIceGlcMeltFractionNegative(i) / ocn_cpl_dt
-            netFlux = landIceGlcFreezeMass(i) / ocn_cpl_dt
-            ! the mass melted this interval for glc's exports of each parity
-            localMelt(1) = localMelt(1) + areaCell(i) * landIceGlcMeltFractionPositive(i) * landIceGlcMeltAvailable(i)
-            localMelt(2) = localMelt(2) + areaCell(i) * landIceGlcMeltFractionNegative(i) * landIceGlcMeltAvailable(i)
-         else
-            netFlux = avgLandIceFreshwaterFlux(i)
-            if (index_o2x_So_ismf_frac_pos > 0) o2x_o(index_o2x_So_ismf_frac_pos, n) = 0.0_RKIND
-            if (index_o2x_So_ismf_frac_neg > 0) o2x_o(index_o2x_So_ismf_frac_neg, n) = 0.0_RKIND
-         end if
          frazilFlux = 0.0_RKIND
          if ( frazilIceActive ) then
             if ( landIceMask(i) == 1 ) then
                frazilFlux = accumulatedFrazilIceMass(i) / ocn_cpl_dt
-               netFlux = netFlux - frazilFlux
             end if
+         end if
+
+         ! net mass flux out of the ice shelf per unit cell area: melt minus the
+         ! frazil that MPAS-Ocean passes to glc under land ice.  If the melt is
+         ! limited by glc's available ice, it goes to glc as fractions of that
+         ! ice instead.  Refreezing, frazil and the enthalpy of the interface
+         ! melt and refreezing then go to glc per unit of the floating fraction
+         ! glc exported with its latest export, so glc can apply them with the
+         ! floating mask it recorded for that export.  Only what glc's floating
+         ! fraction is too small to receive remains, which is not sent.
+         if (config_glc_ice_shelf_coupling_cap_melt) then
+            if (landIceGlcFloatingFraction(i) > config_glc_ice_shelf_coupling_min_floating_fraction &
+                .and. (landIceGlcMeltParity(i) /= 0.0_RKIND)) then
+               if (landIceGlcMeltParity(i) > 0.0_RKIND) then
+                  landIceGlcAccretionPositive(i) = landIceGlcAccretionPositive(i) &
+                     + frazilFlux * ocn_cpl_dt / landIceGlcFloatingFraction(i)
+               else
+                  landIceGlcAccretionNegative(i) = landIceGlcAccretionNegative(i) &
+                     + frazilFlux * ocn_cpl_dt / landIceGlcFloatingFraction(i)
+               end if
+               frazilFlux = 0.0_RKIND
+            end if
+            o2x_o(index_o2x_So_ismf_frac_pos, n) = landIceGlcMeltFractionPositive(i) / ocn_cpl_dt
+            o2x_o(index_o2x_So_ismf_frac_neg, n) = landIceGlcMeltFractionNegative(i) / ocn_cpl_dt
+            o2x_o(index_o2x_So_ismf_accr_pos, n) = landIceGlcAccretionPositive(i) / ocn_cpl_dt
+            o2x_o(index_o2x_So_ismf_accr_neg, n) = landIceGlcAccretionNegative(i) / ocn_cpl_dt
+            o2x_o(index_o2x_So_ismf_h_pos, n) = landIceGlcEnthalpyPositive(i) / ocn_cpl_dt
+            o2x_o(index_o2x_So_ismf_h_neg, n) = landIceGlcEnthalpyNegative(i) / ocn_cpl_dt
+            netFlux = landIceGlcFreezeMass(i) / ocn_cpl_dt - frazilFlux
+            ! the mass melted and accreted this interval for glc's exports of
+            ! each parity
+            localMelt(1) = localMelt(1) + areaCell(i) * landIceGlcMeltFractionPositive(i) * landIceGlcMeltAvailable(i)
+            localMelt(2) = localMelt(2) + areaCell(i) * landIceGlcMeltFractionNegative(i) * landIceGlcMeltAvailable(i)
+            localMelt(3) = localMelt(3) + areaCell(i) * landIceGlcAccretionPositive(i) * landIceGlcFloatingFraction(i)
+            localMelt(4) = localMelt(4) + areaCell(i) * landIceGlcAccretionNegative(i) * landIceGlcFloatingFraction(i)
+         else
+            netFlux = avgLandIceFreshwaterFlux(i) - frazilFlux
+            if (index_o2x_So_ismf_frac_pos > 0) o2x_o(index_o2x_So_ismf_frac_pos, n) = 0.0_RKIND
+            if (index_o2x_So_ismf_frac_neg > 0) o2x_o(index_o2x_So_ismf_frac_neg, n) = 0.0_RKIND
+            if (index_o2x_So_ismf_accr_pos > 0) o2x_o(index_o2x_So_ismf_accr_pos, n) = 0.0_RKIND
+            if (index_o2x_So_ismf_accr_neg > 0) o2x_o(index_o2x_So_ismf_accr_neg, n) = 0.0_RKIND
+            if (index_o2x_So_ismf_h_pos > 0) o2x_o(index_o2x_So_ismf_h_pos, n) = 0.0_RKIND
+            if (index_o2x_So_ismf_h_neg > 0) o2x_o(index_o2x_So_ismf_h_neg, n) = 0.0_RKIND
          end if
 
          if (landIceGlcFloatingFraction(i) > config_glc_ice_shelf_coupling_min_floating_fraction) then
             o2x_o(index_o2x_Foxo_ismf, n) = netFlux / landIceGlcFloatingFraction(i)
             if (index_o2x_Foxo_ismf_h > 0) then
-               o2x_o(index_o2x_Foxo_ismf_h, n) = avgLandIceInterfaceEnthalpyFlux(i) / landIceGlcFloatingFraction(i)
+               if (config_glc_ice_shelf_coupling_cap_melt) then
+                  ! sent with the parity of glc's export instead
+                  o2x_o(index_o2x_Foxo_ismf_h, n) = 0.0_RKIND
+               else
+                  o2x_o(index_o2x_Foxo_ismf_h, n) = avgLandIceInterfaceEnthalpyFlux(i) / landIceGlcFloatingFraction(i)
+               end if
             end if
             landIceFreshwaterFluxNotSentToGlc(i) = 0.0_RKIND
          else
@@ -4037,6 +4078,9 @@ contains
                o2x_o(index_o2x_Foxo_ismf_h, n) = 0.0_RKIND
             end if
             landIceFreshwaterFluxNotSentToGlc(i) = netFlux
+            if (config_glc_ice_shelf_coupling_cap_melt) then
+               localMelt(5) = localMelt(5) + areaCell(i) * netFlux * ocn_cpl_dt
+            end if
          end if
 
          ! the interface temperature is computed where landIceFloatingMask is 1
@@ -4053,9 +4097,17 @@ contains
    end do
 
    if (config_glc_ice_shelf_coupling_cap_melt) then
-      call mpas_dmpar_sum_real_array(domain % dminfo, 2, localMelt, globalMelt)
+      call mpas_dmpar_sum_real_array(domain % dminfo, 5, localMelt, globalMelt)
       write(meltMessage, '(a,es24.16,a,es24.16)') 'glc ice melted this interval (kg): positive-parity export ', &
          globalMelt(1), ', negative-parity export ', globalMelt(2)
+      call mpas_log_write(trim(meltMessage))
+      write(meltMessage, '(a,es24.16,a,es24.16)') &
+         'glc ice accreted by refreezing and frazil this interval (kg): positive-parity export ', &
+         globalMelt(3), ', negative-parity export ', globalMelt(4)
+      call mpas_log_write(trim(meltMessage))
+      write(meltMessage, '(a,es24.16)') &
+         'land-ice melt minus refreezing and frazil not sent to glc, where its floating fraction is too small (kg): ', &
+         globalMelt(5)
       call mpas_log_write(trim(meltMessage))
    end if
 

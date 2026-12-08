@@ -1723,11 +1723,17 @@ module li_time_integration_fe_rk
 !  routine apply_ocean_melt_removal
 !
 !> \brief   Removes the ice the ocean melted over the last coupling interval
+!>          and adds the ice it accreted
 !> \details
-!>  Removes oceanMeltRemovalRequest from the base of each column, records
-!>  the removed mass in oceanMeltRemovalPending (added to the applied basal
-!>  mass balance at the end of the step) and any shortfall, updates halos
-!>  and writes the totals to the log.  Masks are not recomputed here.
+!>  Removes oceanMeltRemovalRequest, the ocean's melt less its refreezing
+!>  and frazil (oceanAccretionThickness), from the base of each column, or
+!>  adds it where negative, whether the column is floating or grounded now.
+!>  Records the net removed mass in oceanMeltRemovalPending (subtracted from
+!>  the applied basal mass balance at the end of the step), any melt the
+!>  column could not cover (the shortfall, which becomes debt) and any
+!>  accretion that could not be added because the column held no ice.  The
+!>  melt and the accretion are logged apart.  Updates halos; masks are not
+!>  recomputed here.
 !-----------------------------------------------------------------------
    subroutine apply_ocean_melt_removal(domain, err)
 
@@ -1739,10 +1745,12 @@ module li_time_integration_fe_rk
       real (kind=RKIND), dimension(:), pointer :: oceanMeltRemovalRequest, &
                                                   oceanMeltRemovedThickness, &
                                                   oceanMeltShortfallThickness, &
-                                                  oceanMeltRemovalPending, areaCell
+                                                  oceanMeltRemovalPending, &
+                                                  oceanAccretionThickness, &
+                                                  oceanAccretionNotAppliedThickness, areaCell
       real (kind=RKIND), pointer :: config_ice_density
       integer, pointer :: nCellsSolve
-      real (kind=RKIND), dimension(3) :: localSums, globalSums
+      real (kind=RKIND), dimension(5) :: localSums, globalSums
       character (len=StrKIND) :: message
       integer :: i, err_tmp
 
@@ -1762,27 +1770,46 @@ module li_time_integration_fe_rk
          call mpas_pool_get_array(geometryPool, 'oceanMeltRemovedThickness', oceanMeltRemovedThickness)
          call mpas_pool_get_array(geometryPool, 'oceanMeltShortfallThickness', oceanMeltShortfallThickness)
          call mpas_pool_get_array(geometryPool, 'oceanMeltRemovalPending', oceanMeltRemovalPending)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionThickness', oceanAccretionThickness)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionNotAppliedThickness', &
+                                  oceanAccretionNotAppliedThickness)
 
          call li_advection_remove_basal_ice(meshPool, geometryPool, thermalPool, scratchPool, &
                                             oceanMeltRemovalRequest, oceanMeltRemovedThickness, err_tmp)
          err = ior(err, err_tmp)
 
-         oceanMeltShortfallThickness(:) = oceanMeltRemovalRequest(:) - oceanMeltRemovedThickness(:)
+         ! only net melt can fall short and become debt; net accretion that
+         ! could not be added is reported on its own
+         oceanMeltShortfallThickness(:) = max(oceanMeltRemovalRequest(:), 0.0_RKIND) &
+                                          - max(oceanMeltRemovedThickness(:), 0.0_RKIND)
+         oceanAccretionNotAppliedThickness(:) = max(-oceanMeltRemovalRequest(:), 0.0_RKIND) &
+                                                - max(-oceanMeltRemovedThickness(:), 0.0_RKIND)
          oceanMeltRemovalPending(:) = config_ice_density * oceanMeltRemovedThickness(:)
          do i = 1, nCellsSolve
-            localSums(1) = localSums(1) + areaCell(i) * config_ice_density * oceanMeltRemovalRequest(i)
-            localSums(2) = localSums(2) + areaCell(i) * config_ice_density * oceanMeltRemovedThickness(i)
-            localSums(3) = localSums(3) + areaCell(i) * config_ice_density * oceanMeltShortfallThickness(i)
+            ! the melt alone: the net request plus the accretion netted against it
+            localSums(1) = localSums(1) + areaCell(i) * config_ice_density &
+                                          * (oceanMeltRemovalRequest(i) + oceanAccretionThickness(i))
+            localSums(2) = localSums(2) + areaCell(i) * config_ice_density * oceanAccretionThickness(i)
+            localSums(3) = localSums(3) + areaCell(i) * config_ice_density * oceanMeltRemovedThickness(i)
+            localSums(4) = localSums(4) + areaCell(i) * config_ice_density * oceanMeltShortfallThickness(i)
+            localSums(5) = localSums(5) + areaCell(i) * config_ice_density * oceanAccretionNotAppliedThickness(i)
          end do
          oceanMeltRemovalRequest(:) = 0.0_RKIND
 
          block => block % next
       end do
 
-      call mpas_dmpar_sum_real_array(domain % dminfo, 3, localSums, globalSums)
+      call mpas_dmpar_sum_real_array(domain % dminfo, 5, localSums, globalSums)
       write(message, '(a,es24.16,a,es24.16,a,es24.16)') &
          'Ocean melt removed (kg): requested ', globalSums(1), &
-         ', removed ', globalSums(2), ', shortfall ', globalSums(3)
+         ', removed ', globalSums(1) - globalSums(4), ', shortfall ', globalSums(4)
+      call mpas_log_write(trim(message))
+      write(message, '(a,es24.16,a,es24.16,a,es24.16)') &
+         'Ocean refreezing and frazil accreted (kg): requested ', globalSums(2), &
+         ', added ', globalSums(2) - globalSums(5), ', not added (no ice) ', globalSums(5)
+      call mpas_log_write(trim(message))
+      write(message, '(a,es24.16)') &
+         'Ocean melt removed less accretion added, net (kg): ', globalSums(3)
       call mpas_log_write(trim(message))
 
       ! melt that the cells' ice could not cover becomes debt, repaid from

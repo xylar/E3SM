@@ -40,6 +40,10 @@ module mpaso_cpl_indices
   integer :: index_o2x_So_liflfrac  !floating fraction weighting the interface temperature
   integer :: index_o2x_So_ismf_frac_pos !fraction of glc's available ice melted per second, positive-parity export
   integer :: index_o2x_So_ismf_frac_neg !fraction of glc's available ice melted per second, negative-parity export
+  integer :: index_o2x_So_ismf_accr_pos !accretion per unit of glc's floating fraction, positive-parity export
+  integer :: index_o2x_So_ismf_accr_neg !accretion per unit of glc's floating fraction, negative-parity export
+  integer :: index_o2x_So_ismf_h_pos !interface enthalpy per unit of glc's floating fraction, positive-parity export
+  integer :: index_o2x_So_ismf_h_neg !interface enthalpy per unit of glc's floating fraction, negative-parity export
 
   integer :: index_o2x_So_tf3d(glc_nzoc_max) !ocean thermal forcing at predefined z-levels
   integer :: index_o2x_So_tf3d_mask(glc_nzoc_max) !mask ofocean thermal forcing at predefined z-levels
@@ -238,6 +242,10 @@ contains
     index_o2x_So_liflfrac   = mct_avect_indexra(o2x,'So_liflfrac',perrWith='quiet')
     index_o2x_So_ismf_frac_pos = mct_avect_indexra(o2x,'So_ismf_frac_pos',perrWith='quiet')
     index_o2x_So_ismf_frac_neg = mct_avect_indexra(o2x,'So_ismf_frac_neg',perrWith='quiet')
+    index_o2x_So_ismf_accr_pos = mct_avect_indexra(o2x,'So_ismf_accr_pos',perrWith='quiet')
+    index_o2x_So_ismf_accr_neg = mct_avect_indexra(o2x,'So_ismf_accr_neg',perrWith='quiet')
+    index_o2x_So_ismf_h_pos = mct_avect_indexra(o2x,'So_ismf_h_pos',perrWith='quiet')
+    index_o2x_So_ismf_h_neg = mct_avect_indexra(o2x,'So_ismf_h_neg',perrWith='quiet')
 
     if (glc_nzoc > 0) then
        do iLev = 1, glc_nzoc

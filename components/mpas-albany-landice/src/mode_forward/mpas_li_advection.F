@@ -851,18 +851,23 @@ module li_advection
 !
 !  subroutine li_advection_remove_basal_ice
 !
-!> \brief   Removes given thicknesses of ice from the base of each column
+!> \brief   Removes or adds given thicknesses of ice at the base of each column
 !> \author  Xylar Asay-Davis
 !> \date    17 November 2026
 !> \details
 !>  This routine removes up to removeThickness of ice from the base of
 !>  each locally owned column, melting layers from the bottom up as basal
 !>  ablation does in apply_mass_balance, and returns the thickness actually
-!>  removed, which is less only where a column holds less ice.  The layers
-!>  and, where tracers are advected, the tracers are then remapped to the
+!>  removed, which is less only where a column holds less ice.  Where
+!>  removeThickness is negative, it adds that thickness to the bottom layer
+!>  with the tracers of new basal ice, as basal freeze-on does in
+!>  apply_mass_balance, and returns it as a negative thickness removed.  As
+!>  there, ice is not added where a column holds none.  The layers and,
+!>  where tracers are advected, the tracers are then remapped to the
 !>  standard sigma coordinate.  Halos of thickness and tracers must be
 !>  updated afterward, and masks and geometry recomputed.  It is used to
-!>  remove the ice the ocean has melted at the start of a coupling interval.
+!>  remove the ice the ocean has melted, net of the ice it has accreted, at
+!>  the start of a coupling interval.
 !
 !-----------------------------------------------------------------------
 
@@ -881,7 +886,7 @@ module li_advection
            meshPool               !< Input: mesh information
 
       real (kind=RKIND), dimension(:), intent(in) :: &
-           removeThickness        !< Input: thickness to remove from each cell (m)
+           removeThickness        !< Input: thickness to remove from each cell (m), or to add where negative
 
       type (mpas_pool_type), intent(inout) :: &
            geometryPool           !< Input/output: geometry information to be updated
@@ -893,7 +898,7 @@ module li_advection
            scratchPool            !< Input/output: work arrays for tracers
 
       real (kind=RKIND), dimension(:), intent(out) :: &
-           removedThickness       !< Output: thickness removed from each cell (m)
+           removedThickness       !< Output: thickness removed from each cell (m), negative where added
 
       integer, intent(out) :: &
            err                    !< Output: error flag
@@ -904,11 +909,13 @@ module li_advection
       real (kind=RKIND), dimension(:,:), pointer :: surfaceTracers, basalTracers
       real (kind=RKIND), dimension(:,:), pointer :: layerThickness
       real (kind=RKIND), dimension(:), pointer :: thickness
+      integer, dimension(:), pointer :: cellMask
       character (len=StrKIND), pointer :: config_thickness_advection, config_tracer_advection
       integer, pointer :: nCellsSolve, nVertLevels
       integer :: iCell, iLayer, nTracers, err_tmp
       logical :: advectTracers
-      real (kind=RKIND) :: basalAblat
+      real (kind=RKIND) :: basalAblat, basalAccum
+      real (kind=RKIND), dimension(:), allocatable :: thckTracerProducts
 
       err = 0
 
@@ -916,6 +923,7 @@ module li_advection
       call mpas_pool_get_dimension(meshPool, 'nVertLevels', nVertLevels)
       call mpas_pool_get_array(geometryPool, 'thickness', thickness)
       call mpas_pool_get_array(geometryPool, 'layerThickness', layerThickness)
+      call mpas_pool_get_array(geometryPool, 'cellMask', cellMask)
       call mpas_pool_get_config(liConfigs, 'config_thickness_advection', config_thickness_advection)
       call mpas_pool_get_config(liConfigs, 'config_tracer_advection', config_tracer_advection)
 
@@ -950,8 +958,21 @@ module li_advection
          advectedTracers(:,:,:) = 0.0_RKIND
       endif
 
+      allocate(thckTracerProducts(size(advectedTracers, 1)))
       removedThickness(:) = 0.0_RKIND
       do iCell = 1, nCellsSolve
+         if (removeThickness(iCell) < 0.0_RKIND) then
+            ! basal freeze-on, as in apply_mass_balance: not where there is no
+            ! ice, and with the tracers of new basal ice
+            if (.not. li_mask_is_ice(cellMask(iCell))) cycle
+            basalAccum = -removeThickness(iCell)
+            removedThickness(iCell) = removeThickness(iCell)
+            thckTracerProducts(:) = layerThickness(nVertLevels,iCell)*advectedTracers(:,nVertLevels,iCell) &
+                                  + basalAccum * basalTracers(:,iCell)
+            layerThickness(nVertLevels,iCell) = layerThickness(nVertLevels,iCell) + basalAccum
+            advectedTracers(:,nVertLevels,iCell) = thckTracerProducts(:) / layerThickness(nVertLevels,iCell)
+            cycle
+         endif
          basalAblat = min(max(removeThickness(iCell), 0.0_RKIND), thickness(iCell))
          removedThickness(iCell) = basalAblat
          ! melt layers from the bottom up
@@ -966,6 +987,8 @@ module li_advection
             endif
          enddo
       enddo
+
+      deallocate(thckTracerProducts)
 
       thickness(:) = sum(layerThickness, 1)
 

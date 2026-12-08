@@ -588,7 +588,7 @@
 			    possible_values="Any real value between 0 and 1"
 		/>
 		<nml_option name="config_ocean_melt_fraction_coupling" type="logical" default_value=".false." units="unitless"
-			    description="If .true., the ocean (MPAS-Ocean in E3SM) melts at most the floating ice MALI makes available.  After each coupling interval, MALI sends the mass of each floating cell's ice up to config_ocean_melt_reference_thickness.  The ocean sends back the fraction of that ice it melted, and MALI removes that fraction of the thickness it sent from the base of each cell in the first time step of its next coupling interval, after that step's masks are set.  Refreezing and frazil still arrive as floatingBasalMassBal.  Requires the fields oceanCoverageFraction and oceanMapRowSum, and the ocean's config_glc_ice_shelf_coupling_cap_melt must have the same value."
+			    description="If .true., the ocean (MPAS-Ocean in E3SM) melts at most the floating ice MALI makes available.  After each coupling interval, MALI sends the mass of each floating cell's ice up to config_ocean_melt_reference_thickness.  The ocean sends back the fraction of that ice it melted, and MALI removes that fraction of the thickness it sent from the base of each cell in the first time step of its next coupling interval, after that step's masks are set.  The ocean's refreezing and frazil come back per unit of the floating-ice mask MALI sent with the same export, and MALI adds them to the base of each cell where that mask was floating, in the same time step, whether the cell is floating or grounded then; they are not part of floatingBasalMassBal.  Requires the fields oceanCoverageFraction and oceanMapRowSum, and the ocean's config_glc_ice_shelf_coupling_cap_melt must have the same value."
 			    possible_values=".true. or .false."
 		/>
 		<nml_option name="config_ocean_melt_reference_thickness" type="real" default_value="10.0" units="m"
@@ -1060,6 +1060,8 @@
                         <var name="oceanMeltThicknessSentNegative"/>
                         <var name="oceanMeltFractionRemovedPositive"/>
                         <var name="oceanMeltFractionRemovedNegative"/>
+                        <var name="oceanAccretionFloatingSentPositive"/>
+                        <var name="oceanAccretionFloatingSentNegative"/>
                         <var name="oceanMeltDebt"/>
                         <var name="iceBasinId"/>
                         <var name="regionCellMasks"/>
@@ -1523,20 +1525,47 @@ is the value of that variable from the *previous* time level!
                 <var name="oceanMeltFractionRateNegative" type="real" dimensions="nCells Time" units="s^-1"
                      description="The fraction of oceanMeltThicknessSentNegative the ocean melted per second over the last coupling interval.  Used if config_ocean_melt_fraction_coupling is .true."
                 />
+                <var name="oceanAccretionFloatingSentPositive" type="real" dimensions="nCells Time" units="unitless" default_value="-1.0"
+                     description="The floating-ice mask (Sg_icemask_floating) MALI sent in its latest export with positive parity, with which it applies the ocean's refreezing and frazil (oceanAccretionRatePositive), or -1 if not yet recorded.  Used if config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="oceanAccretionFloatingSentNegative" type="real" dimensions="nCells Time" units="unitless" default_value="-1.0"
+                     description="The floating-ice mask (Sg_icemask_floating) MALI sent in its latest export with negative parity, with which it applies the ocean's refreezing and frazil (oceanAccretionRateNegative), or -1 if not yet recorded.  Used if config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="oceanAccretionRatePositive" type="real" dimensions="nCells Time" units="kg m^-2 s^-1"
+                     description="The ocean's refreezing and frazil per unit of oceanAccretionFloatingSentPositive over the last coupling interval (positive for accretion).  Used if config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="oceanAccretionRateNegative" type="real" dimensions="nCells Time" units="kg m^-2 s^-1"
+                     description="The ocean's refreezing and frazil per unit of oceanAccretionFloatingSentNegative over the last coupling interval (positive for accretion).  Used if config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="oceanEnthalpyRatePositive" type="real" dimensions="nCells Time" units="W m^-2"
+                     description="The enthalpy of the ocean's interface melt and refreezing per unit of oceanAccretionFloatingSentPositive over the last coupling interval, into the ocean.  Only reported to the coupler's budgets.  Used if config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="oceanEnthalpyRateNegative" type="real" dimensions="nCells Time" units="W m^-2"
+                     description="The enthalpy of the ocean's interface melt and refreezing per unit of oceanAccretionFloatingSentNegative over the last coupling interval, into the ocean.  Only reported to the coupler's budgets.  Used if config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="oceanEnthalpyReceived" type="real" dimensions="nCells Time" units="W m^-2"
+                     description="The enthalpy of the ocean's interface melt and refreezing received over the last coupling interval, into the ocean, per unit cell area, from oceanEnthalpyRatePositive and oceanEnthalpyRateNegative.  Only reported to the coupler's budgets.  Used if config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="oceanAccretionThickness" type="real" dimensions="nCells Time" units="m"
+                     description="The ice thickness the ocean accreted by refreezing and frazil over the last coupling interval, to be added to the base of each cell in the interval's first time step, whether the cell is floating or grounded then.  Used if config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="oceanAccretionNotAppliedThickness" type="real" dimensions="nCells Time" units="m"
+                     description="The ice thickness the ocean accreted that could not be added in the first time step of the current coupling interval because the cell held no ice.  Should be zero.  Used if config_ocean_melt_fraction_coupling is .true."
+                />
                 <var name="oceanMeltRemovedThickness" type="real" dimensions="nCells Time" units="m"
-                     description="The ice thickness removed in the first time step of the current coupling interval because the ocean melted it.  Used if config_ocean_melt_fraction_coupling is .true."
+                     description="The ice thickness removed in the first time step of the current coupling interval because the ocean melted it, less the thickness added because the ocean accreted it (negative where accretion exceeded melt).  Used if config_ocean_melt_fraction_coupling is .true."
                 />
                 <var name="oceanMeltShortfallThickness" type="real" dimensions="nCells Time" units="m"
-                     description="The ice thickness the ocean melted that could not be removed in the first time step of the current coupling interval because the cell held less ice.  Should be zero.  Used if config_ocean_melt_fraction_coupling is .true."
+                     description="The ice thickness the ocean melted, net of its accretion in the same cell, that could not be removed in the first time step of the current coupling interval because the cell held less ice.  Should be zero.  Used if config_ocean_melt_fraction_coupling is .true."
                 />
                 <var name="oceanMeltFullRemovalMask" type="integer" dimensions="nCells Time" units="unitless"
                      description="1 where the ocean melted all of the config_ocean_melt_reference_thickness of ice MALI made available from ice thicker than that, in the first time step of the current coupling interval, which means the reference thickness is too small; otherwise 0.  Used if config_ocean_melt_fraction_coupling is .true."
                 />
                 <var name="oceanMeltRemovalRequest" type="real" dimensions="nCells Time" units="m"
-                     description="The ice thickness the ocean melted over the last coupling interval, to be removed from the base of each cell in the interval's first time step, after the masks for that step are computed.  Used if config_ocean_melt_fraction_coupling is .true."
+                     description="The ice thickness the ocean melted over the last coupling interval less the thickness it accreted (oceanAccretionThickness), to be removed from the base of each cell in the interval's first time step, after the masks for that step are computed, or added there where negative.  Used if config_ocean_melt_fraction_coupling is .true."
                 />
                 <var name="oceanMeltRemovalPending" type="real" dimensions="nCells Time" units="kg m^-2"
-                     description="The ice mass removed in the first time step of the current coupling interval because the ocean melted it, not yet added to floatingBasalMassBalApplied, which happens at the end of the interval's first time step.  Used if config_ocean_melt_fraction_coupling is .true."
+                     description="The ice mass removed in the first time step of the current coupling interval because the ocean melted it, less the mass added because the ocean accreted it, not yet subtracted from floatingBasalMassBalApplied, which happens at the end of the interval's first time step.  Used if config_ocean_melt_fraction_coupling is .true."
                 />
                 <var name="oceanMeltDebt" type="real" dimensions="nCells Time" units="kg m^-2"
                      description="The ice mass the ocean melted that MALI has not yet removed, per unit cell area: melt that the cell's ice could not cover in the first time step of a coupling interval, less what has since been repaid from the cell's own floating ice or its neighbors'.  Repaid in the first time step of each coupling interval.  Used if config_ocean_melt_fraction_coupling is .true."

@@ -178,6 +178,7 @@ contains
       real (kind=RKIND), dimension(:), pointer ::  groundedBasalMassBalApplied
       real (kind=RKIND), dimension(:), pointer ::  floatingBasalMassBalApplied
       real (kind=RKIND), dimension(:), pointer ::  oceanMeltShortfallThickness
+      real (kind=RKIND), dimension(:), pointer ::  oceanAccretionThickness, oceanAccretionNotAppliedThickness
       integer, dimension(:), pointer :: oceanMeltFullRemovalMask
       real (kind=RKIND), dimension(:), pointer ::  calvingThickness
       real (kind=RKIND), dimension(:), pointer ::  calvingThicknessGrounded
@@ -222,6 +223,7 @@ contains
       real (kind=RKIND), pointer ::  totalFaceMeltingFlux
       real (kind=RKIND), pointer ::  totalGroundedBasalMassBal, totalFloatingBasalMassBal
       real (kind=RKIND), pointer ::  totalOceanMeltShortfall, oceanMeltFullRemovalCount
+      real (kind=RKIND), pointer ::  totalOceanAccretion, totalOceanAccretionNotApplied
       real (kind=RKIND), pointer ::  avgNetAccumulation
       real (kind=RKIND), pointer ::  avgGroundedBasalMelt
       real (kind=RKIND), pointer ::  avgSubshelfMelt
@@ -253,6 +255,7 @@ contains
       real (kind=RKIND) ::  blockSumGroundedSfcMassBal, blockSumFloatingSfcMassBal
       real (kind=RKIND) ::  blockSumGroundedBasalMassBal, blockSumFloatingBasalMassBal
       real (kind=RKIND) ::  blockSumOceanMeltShortfall, blockSumOceanMeltFullRemoval
+      real (kind=RKIND) ::  blockSumOceanAccretion, blockSumOceanAccretionNotApplied
       real (kind=RKIND) ::  blockSumCalvingFlux
       real (kind=RKIND) ::  blockSumCalvingFluxGrounded
       real (kind=RKIND) ::  blockSumFaceMeltingFlux
@@ -299,6 +302,8 @@ contains
       blockSumGroundedBasalMassBal = 0.0_RKIND
       blockSumFloatingBasalMassBal = 0.0_RKIND
       blockSumOceanMeltShortfall = 0.0_RKIND
+      blockSumOceanAccretion = 0.0_RKIND
+      blockSumOceanAccretionNotApplied = 0.0_RKIND
       blockSumOceanMeltFullRemoval = 0.0_RKIND
       blockSumCalvingFlux = 0.0_RKIND
       blockSumCalvingFluxGrounded = 0.0_RKIND
@@ -357,6 +362,8 @@ contains
          call mpas_pool_get_array(geometryPool, 'groundedBasalMassBalApplied', groundedBasalMassBalApplied)
          call mpas_pool_get_array(geometryPool, 'floatingBasalMassBalApplied', floatingBasalMassBalApplied)
          call mpas_pool_get_array(geometryPool, 'oceanMeltShortfallThickness', oceanMeltShortfallThickness)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionThickness', oceanAccretionThickness)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionNotAppliedThickness', oceanAccretionNotAppliedThickness)
          call mpas_pool_get_array(geometryPool, 'oceanMeltFullRemovalMask', oceanMeltFullRemovalMask)
          call mpas_pool_get_array(geometryPool, 'calvingThickness', calvingThickness)
          call mpas_pool_get_array(geometryPool, 'calvingThicknessGrounded', calvingThicknessGrounded)
@@ -431,6 +438,10 @@ contains
             ! thickness was too small, at the start of the coupling interval
             blockSumOceanMeltShortfall = blockSumOceanMeltShortfall + areaCell(iCell) * oceanMeltShortfallThickness(iCell) * rhoi
             blockSumOceanMeltFullRemoval = blockSumOceanMeltFullRemoval + real(oceanMeltFullRemovalMask(iCell), RKIND)
+            ! ocean refreezing and frazil to add (kg) and what MALI could not add
+            blockSumOceanAccretion = blockSumOceanAccretion + areaCell(iCell) * oceanAccretionThickness(iCell) * rhoi
+            blockSumOceanAccretionNotApplied = blockSumOceanAccretionNotApplied &
+                                               + areaCell(iCell) * oceanAccretionNotAppliedThickness(iCell) * rhoi
 
             ! mass loss due do calving (kg yr^{-1})
             blockSumCalvingFlux = blockSumCalvingFlux + calvingThickness(iCell) * &
@@ -581,9 +592,11 @@ contains
       else
          nVars = 18
       endif
-      sums(nVars + 1) = blockSumOceanMeltShortfall
-      sums(nVars + 2) = blockSumOceanMeltFullRemoval
-      nVars = nVars + 2
+      sums(nVars + 1) = blockSumOceanAccretion
+      sums(nVars + 2) = blockSumOceanAccretionNotApplied
+      sums(nVars + 3) = blockSumOceanMeltShortfall
+      sums(nVars + 4) = blockSumOceanMeltFullRemoval
+      nVars = nVars + 4
 
       call mpas_dmpar_sum_real_array(dminfo, nVars, sums(1:nVars), reductions(1:nVars))
 
@@ -608,6 +621,8 @@ contains
          call mpas_pool_get_array(globalStatsAMPool, 'avgGroundedBasalMelt', avgGroundedBasalMelt)
          call mpas_pool_get_array(globalStatsAMPool, 'totalFloatingBasalMassBal', totalFloatingBasalMassBal)
          call mpas_pool_get_array(globalStatsAMPool, 'totalOceanMeltShortfall', totalOceanMeltShortfall)
+         call mpas_pool_get_array(globalStatsAMPool, 'totalOceanAccretion', totalOceanAccretion)
+         call mpas_pool_get_array(globalStatsAMPool, 'totalOceanAccretionNotApplied', totalOceanAccretionNotApplied)
          call mpas_pool_get_array(globalStatsAMPool, 'oceanMeltFullRemovalCount', oceanMeltFullRemovalCount)
          call mpas_pool_get_array(globalStatsAMPool, 'avgSubshelfMelt', avgSubshelfMelt)
          call mpas_pool_get_array(globalStatsAMPool, 'totalCalvingFlux', totalCalvingFlux)
@@ -660,6 +675,8 @@ contains
             totalChnlWaterFluxTerrestrialMargin = reductions(28)
             totalFlotationFraction = reductions(29)
          endif
+         totalOceanAccretion = reductions(nVars - 3)
+         totalOceanAccretionNotApplied = reductions(nVars - 2)
          totalOceanMeltShortfall = reductions(nVars - 1)
          oceanMeltFullRemovalCount = reductions(nVars)
 

@@ -871,7 +871,8 @@ contains
 !> \date    17 November 2026
 !> \details
 !>  If config_glc_ice_shelf_coupling_cap_melt is .true., zero the
-!>  fractions of glc's available ice melted and the refreezing over the
+!>  fractions of glc's available ice melted, the accretion and enthalpy for
+!>  each of glc's exports, and the refreezing that has no export, over the
 !>  coupling interval, which are sent to glc at its end.
 !
 !-----------------------------------------------------------------------
@@ -883,17 +884,29 @@ contains
 
       real (kind=RKIND), dimension(:), pointer :: landIceGlcMeltFractionPositive, &
                                                   landIceGlcMeltFractionNegative, &
-                                                  landIceGlcFreezeMass
+                                                  landIceGlcFreezeMass, &
+                                                  landIceGlcAccretionPositive, &
+                                                  landIceGlcAccretionNegative, &
+                                                  landIceGlcEnthalpyPositive, &
+                                                  landIceGlcEnthalpyNegative
 
       if (.not. (config_glc_ice_shelf_coupling .and. config_glc_ice_shelf_coupling_cap_melt)) return
 
       call mpas_pool_get_array(forcingPool, 'landIceGlcMeltFractionPositive', landIceGlcMeltFractionPositive)
       call mpas_pool_get_array(forcingPool, 'landIceGlcMeltFractionNegative', landIceGlcMeltFractionNegative)
       call mpas_pool_get_array(forcingPool, 'landIceGlcFreezeMass', landIceGlcFreezeMass)
+      call mpas_pool_get_array(forcingPool, 'landIceGlcAccretionPositive', landIceGlcAccretionPositive)
+      call mpas_pool_get_array(forcingPool, 'landIceGlcAccretionNegative', landIceGlcAccretionNegative)
+      call mpas_pool_get_array(forcingPool, 'landIceGlcEnthalpyPositive', landIceGlcEnthalpyPositive)
+      call mpas_pool_get_array(forcingPool, 'landIceGlcEnthalpyNegative', landIceGlcEnthalpyNegative)
 
       landIceGlcMeltFractionPositive(:) = 0.0_RKIND
       landIceGlcMeltFractionNegative(:) = 0.0_RKIND
       landIceGlcFreezeMass(:) = 0.0_RKIND
+      landIceGlcAccretionPositive(:) = 0.0_RKIND
+      landIceGlcAccretionNegative(:) = 0.0_RKIND
+      landIceGlcEnthalpyPositive(:) = 0.0_RKIND
+      landIceGlcEnthalpyNegative(:) = 0.0_RKIND
 
    end subroutine ocn_surface_land_ice_fluxes_init_glc_melt_interval!}}}
 
@@ -909,9 +922,14 @@ contains
 !>  melt over this time step so its melt since glc's latest export of
 !>  available ice does not exceed that ice.  The melt, both heat fluxes and
 !>  the enthalpy of the melt are scaled by the same factor, so the heat not
-!>  used for melt stays in the ocean.  Then add this step's melt, as a fraction of the available
-!>  ice, to the sum for the export's parity, and add refreezing to its own
-!>  sum; both are sent to glc at the end of the coupling interval.
+!>  used for melt stays in the ocean.  Then add this step's melt, as a
+!>  fraction of the available ice, to the sum for the export's parity.  Add
+!>  refreezing, per unit of glc's floating fraction from the same export, to
+!>  that parity's accretion, and the enthalpy of the melt or refreezing to
+!>  that parity's enthalpy in the same way, so glc can apply them with the
+!>  floating mask it recorded for that export.  Refreezing where glc's
+!>  floating fraction is too small to receive it goes to its own sum.  All
+!>  are sent to glc at the end of the coupling interval.
 !
 !-----------------------------------------------------------------------
 
@@ -941,9 +959,15 @@ contains
                                                   landIceGlcMeltUsed, &
                                                   landIceGlcMeltFractionPositive, &
                                                   landIceGlcMeltFractionNegative, &
-                                                  landIceGlcFreezeMass
+                                                  landIceGlcFreezeMass, &
+                                                  landIceGlcFloatingFraction, &
+                                                  landIceGlcAccretionPositive, &
+                                                  landIceGlcAccretionNegative, &
+                                                  landIceGlcEnthalpyPositive, &
+                                                  landIceGlcEnthalpyNegative
 
       real (kind=RKIND) :: melt, allowedMelt, scaling
+      logical :: sendToExport
 
       err = 0
 
@@ -964,8 +988,18 @@ contains
       call mpas_pool_get_array(forcingPool, 'landIceGlcMeltFractionPositive', landIceGlcMeltFractionPositive)
       call mpas_pool_get_array(forcingPool, 'landIceGlcMeltFractionNegative', landIceGlcMeltFractionNegative)
       call mpas_pool_get_array(forcingPool, 'landIceGlcFreezeMass', landIceGlcFreezeMass)
+      call mpas_pool_get_array(forcingPool, 'landIceGlcFloatingFraction', landIceGlcFloatingFraction)
+      call mpas_pool_get_array(forcingPool, 'landIceGlcAccretionPositive', landIceGlcAccretionPositive)
+      call mpas_pool_get_array(forcingPool, 'landIceGlcAccretionNegative', landIceGlcAccretionNegative)
+      call mpas_pool_get_array(forcingPool, 'landIceGlcEnthalpyPositive', landIceGlcEnthalpyPositive)
+      call mpas_pool_get_array(forcingPool, 'landIceGlcEnthalpyNegative', landIceGlcEnthalpyNegative)
 
       do iCell = 1, nCells
+         ! refreezing and enthalpy go to glc's latest export, per unit of the
+         ! floating fraction that came with it, where that fraction can receive
+         ! them.  glc's parity is nonzero wherever glc covers the cell.
+         sendToExport = (landIceGlcFloatingFraction(iCell) > config_glc_ice_shelf_coupling_min_floating_fraction) &
+                        .and. (landIceGlcMeltParity(iCell) /= 0.0_RKIND)
          melt = landIceFreshwaterFlux(iCell)
          if (melt > 0.0_RKIND) then
             allowedMelt = max(landIceGlcMeltAvailable(iCell) - landIceGlcMeltUsed(iCell), 0.0_RKIND) / dt
@@ -989,7 +1023,26 @@ contains
                end if
             end if
          elseif (melt < 0.0_RKIND) then
-            landIceGlcFreezeMass(iCell) = landIceGlcFreezeMass(iCell) + dt * melt
+            if (sendToExport) then
+               if (landIceGlcMeltParity(iCell) > 0.0_RKIND) then
+                  landIceGlcAccretionPositive(iCell) = landIceGlcAccretionPositive(iCell) &
+                     - dt * melt / landIceGlcFloatingFraction(iCell)
+               else
+                  landIceGlcAccretionNegative(iCell) = landIceGlcAccretionNegative(iCell) &
+                     - dt * melt / landIceGlcFloatingFraction(iCell)
+               end if
+            else
+               landIceGlcFreezeMass(iCell) = landIceGlcFreezeMass(iCell) + dt * melt
+            end if
+         end if
+         if (sendToExport) then
+            if (landIceGlcMeltParity(iCell) > 0.0_RKIND) then
+               landIceGlcEnthalpyPositive(iCell) = landIceGlcEnthalpyPositive(iCell) &
+                  + dt * landIceInterfaceEnthalpyFlux(iCell) / landIceGlcFloatingFraction(iCell)
+            else
+               landIceGlcEnthalpyNegative(iCell) = landIceGlcEnthalpyNegative(iCell) &
+                  + dt * landIceInterfaceEnthalpyFlux(iCell) / landIceGlcFloatingFraction(iCell)
+            end if
          end if
       end do
 

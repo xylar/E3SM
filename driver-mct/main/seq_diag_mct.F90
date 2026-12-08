@@ -357,6 +357,7 @@ module seq_diag_mct
   integer :: index_g2x_Sg_icemask_floating
   integer :: index_g2x_Fogg_hcond
   integer :: index_g2x_Fogg_ismf_removed
+  integer :: index_g2x_Fogg_ismf_h
 
   integer :: index_x2o_Foxx_rofl_16O
   integer :: index_x2o_Foxx_rofi_16O
@@ -1388,6 +1389,7 @@ contains
        index_g2x_Sg_icemask_floating = mct_aVect_indexRA(g2x_g,'Sg_icemask_floating',perrWith='quiet')
        index_g2x_Fogg_hcond = mct_aVect_indexRA(g2x_g,'Fogg_hcond',perrWith='quiet')
        index_g2x_Fogg_ismf_removed = mct_aVect_indexRA(g2x_g,'Fogg_ismf_removed',perrWith='quiet')
+       index_g2x_Fogg_ismf_h = mct_aVect_indexRA(g2x_g,'Fogg_ismf_h',perrWith='quiet')
 
     end if
 
@@ -1411,14 +1413,16 @@ contains
        budg_dataL(f_hioff,ic,ip) = -budg_dataL(f_wioff,ic,ip)*shr_const_latice
 
        ! With the melt cap, the ocean's melt reaches glc as the fractions of
-       ! glc's export it melted, and Foxo_ismf carries only refreezing and
-       ! frazil.  glc reports the mass it removed for that melt, as a rate
-       ! over its coupling interval, in the step it ran; count it once for
-       ! each ocean sample in glc's import, as for Foxo_ismf.  Any melt glc
-       ! could not remove is left as a residual in the budget.  The removed
-       ! ice carries latent heat; its enthalpy at the interface temperature
-       ! is already in Foxo_ismf_h, which covers all of the ocean's interface
-       ! melt and freezing.
+       ! glc's export it melted, and its refreezing and frazil as accretion
+       ! per unit of the floating ice glc exported, each for the export it
+       ! was made against; Foxo_ismf and Foxo_ismf_h are then zero.  glc
+       ! reports the mass it removed for that melt less the ice it accreted,
+       ! as a rate over its coupling interval, in the step it ran; count it
+       ! once for each ocean sample in glc's import, as for Foxo_ismf.  Any
+       ! melt glc could not remove, or accretion it could not apply, is left
+       ! as a residual in the budget.  The exchanged ice carries latent heat,
+       ! and the water melted or frozen at the interface also its enthalpy at
+       ! the interface temperature, which glc reports as it received it.
        if (index_g2x_Fogg_ismf_removed /= 0 .and. present(glc_step)) then
           if (glc_step) then
              ic = c_glc_gs
@@ -1430,6 +1434,14 @@ contains
              end do
              budg_dataL(f_wpolar,ic,ip) = budg_dataL(f_wpolar,ic,ip) + wpolar_g
              budg_dataL(f_hpolar,ic,ip) = budg_dataL(f_hpolar,ic,ip) - wpolar_g*shr_const_latice
+             if (index_g2x_Fogg_ismf_h /= 0) then
+                hEnthalpy = 0.0_r8
+                do n=1,lSize
+                   ca_g = dom_g%data%rAttr(kArea,n)
+                   hEnthalpy = hEnthalpy - ca_g*g2x_g%rAttr(index_g2x_Fogg_ismf_h,n)*x2gacc_gx_cnt_avg
+                end do
+                budg_dataL(f_hpolar,ic,ip) = budg_dataL(f_hpolar,ic,ip) + hEnthalpy
+             end if
           end if
        end if
 

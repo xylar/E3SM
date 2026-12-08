@@ -3358,6 +3358,63 @@ contains
        units    = 's-1'
        attname  = 'So_ismf_frac_neg'
        call metadata_set(attname, longname, stdname, units)
+
+       ! the refreezing and frazil the ocean accreted onto glc's floating ice,
+       ! per unit of the floating fraction glc exported with each sign of
+       ! Sg_ismf_parity.  glc applies it with the floating mask it recorded
+       ! for that export, so both sides use the same mask.  States, as for
+       ! So_ismf_frac_pos.
+       name = 'So_ismf_accr_pos'
+       call seq_flds_add(o2x_states,trim(name))
+       call seq_flds_add(x2g_states,trim(name))
+       call seq_flds_add(x2g_shelf_states_from_ocn,trim(name))
+       call seq_flds_add(x2g_shelf_fields_from_ocn,trim(name))
+       longname = 'Ice-shelf basal accretion (refreezing and frazil) per unit area of floating ice, ' // &
+                  'for glc exports with positive parity'
+       stdname  = 'iceshelf_basal_accretion_flux_positive_parity'
+       units    = 'kg m-2 s-1'
+       attname  = 'So_ismf_accr_pos'
+       call metadata_set(attname, longname, stdname, units)
+
+       name = 'So_ismf_accr_neg'
+       call seq_flds_add(o2x_states,trim(name))
+       call seq_flds_add(x2g_states,trim(name))
+       call seq_flds_add(x2g_shelf_states_from_ocn,trim(name))
+       call seq_flds_add(x2g_shelf_fields_from_ocn,trim(name))
+       longname = 'Ice-shelf basal accretion (refreezing and frazil) per unit area of floating ice, ' // &
+                  'for glc exports with negative parity'
+       stdname  = 'iceshelf_basal_accretion_flux_negative_parity'
+       units    = 'kg m-2 s-1'
+       attname  = 'So_ismf_accr_neg'
+       call metadata_set(attname, longname, stdname, units)
+
+       ! the enthalpy the ocean applied with the water melted or frozen at the
+       ! ice-ocean interface, as in Foxo_ismf_h, per unit of the floating
+       ! fraction glc exported with each sign of Sg_ismf_parity.  glc does not
+       ! use it; it reports it back in Fogg_ismf_h for the coupler budgets.
+       name = 'So_ismf_h_pos'
+       call seq_flds_add(o2x_states,trim(name))
+       call seq_flds_add(x2g_states,trim(name))
+       call seq_flds_add(x2g_shelf_states_from_ocn,trim(name))
+       call seq_flds_add(x2g_shelf_fields_from_ocn,trim(name))
+       longname = 'Enthalpy flux into the ocean of the ice-shelf interface melt or freeze, per unit area ' // &
+                  'of floating ice, for glc exports with positive parity'
+       stdname  = 'iceshelf_interface_enthalpy_flux_positive_parity'
+       units    = 'W m-2'
+       attname  = 'So_ismf_h_pos'
+       call metadata_set(attname, longname, stdname, units)
+
+       name = 'So_ismf_h_neg'
+       call seq_flds_add(o2x_states,trim(name))
+       call seq_flds_add(x2g_states,trim(name))
+       call seq_flds_add(x2g_shelf_states_from_ocn,trim(name))
+       call seq_flds_add(x2g_shelf_fields_from_ocn,trim(name))
+       longname = 'Enthalpy flux into the ocean of the ice-shelf interface melt or freeze, per unit area ' // &
+                  'of floating ice, for glc exports with negative parity'
+       stdname  = 'iceshelf_interface_enthalpy_flux_negative_parity'
+       units    = 'W m-2'
+       attname  = 'So_ismf_h_neg'
+       call metadata_set(attname, longname, stdname, units)
     end if
 
     ! glc->ocn ice-shelf coupling: masked by where the bed is below sea level so
@@ -3445,10 +3502,22 @@ contains
     ! budget, so not sent to the ocean.
     name = 'Fogg_ismf_removed'
     call seq_flds_add(g2x_fluxes,trim(name))
-    longname = 'Mass of floating ice removed for the ocean melt'
+    longname = 'Mass of floating ice removed for the ocean melt, less the ice accreted from the ocean'
     stdname  = 'iceshelf_ice_mass_removed_for_melt'
     units    = 'kg m-2 s-1'
     attname  = 'Fogg_ismf_removed'
+    call metadata_set(attname, longname, stdname, units)
+
+    ! the enthalpy the ocean applied with its interface melt and freeze
+    ! (So_ismf_h_pos and So_ismf_h_neg), as glc received it for the floating
+    ! ice it recorded at each export, over the last glc coupling interval.
+    ! Only for the coupler's budget, so not sent to the ocean.
+    name = 'Fogg_ismf_h'
+    call seq_flds_add(g2x_fluxes,trim(name))
+    longname = 'Enthalpy flux into the ocean of the ice-shelf interface melt or freeze, as received by glc'
+    stdname  = 'iceshelf_interface_enthalpy_flux_received'
+    units    = 'W m-2'
+    attname  = 'Fogg_ismf_h'
     call metadata_set(attname, longname, stdname, units)
 
     ! +1 or -1, changing sign with each glc export, so the ocean knows which

@@ -1711,7 +1711,9 @@ contains
                                                oceanMeltFractionRemovedNegative, &
                                                oceanMeltThicknessSent, &
                                                oceanMeltFractionRemoved, &
-                                               oceanMeltDebt
+                                               oceanMeltDebt, &
+                                               oceanAccretionFloatingSentPositive, &
+                                               oceanAccretionFloatingSentNegative
    real (kind=RKIND), pointer :: config_ice_density
    real (kind=RKIND) :: localMaxRowSum, globalMaxRowSum
    integer :: i
@@ -1757,6 +1759,8 @@ contains
       call mpas_pool_get_array(geometryPool, 'oceanMeltFractionRemovedPositive', oceanMeltFractionRemovedPositive)
       call mpas_pool_get_array(geometryPool, 'oceanMeltFractionRemovedNegative', oceanMeltFractionRemovedNegative)
       call mpas_pool_get_array(geometryPool, 'oceanMeltDebt', oceanMeltDebt)
+      call mpas_pool_get_array(geometryPool, 'oceanAccretionFloatingSentPositive', oceanAccretionFloatingSentPositive)
+      call mpas_pool_get_array(geometryPool, 'oceanAccretionFloatingSentNegative', oceanAccretionFloatingSentNegative)
 
       if (initial) then
          if (oceanMeltExportParity /= 0) then
@@ -1770,6 +1774,8 @@ contains
          oceanMeltThicknessSentNegative(:) = 0.0_RKIND
          oceanMeltFractionRemovedPositive(:) = 0.0_RKIND
          oceanMeltFractionRemovedNegative(:) = 0.0_RKIND
+         oceanAccretionFloatingSentPositive(:) = 0.0_RKIND
+         oceanAccretionFloatingSentNegative(:) = 0.0_RKIND
          call mpas_log_write('Ocean melt fraction coupling: first export of the ice available for the ocean to melt')
       endif
 
@@ -1845,7 +1851,15 @@ contains
                                                oceanMeltRemovedThickness, &
                                                oceanMeltShortfallThickness, &
                                                oceanMeltRemovalPending, &
-                                               oceanMeltRemovalRequest
+                                               oceanMeltRemovalRequest, &
+                                               oceanAccretionFloatingSentPositive, &
+                                               oceanAccretionFloatingSentNegative, &
+                                               oceanAccretionRatePositive, &
+                                               oceanAccretionRateNegative, &
+                                               oceanEnthalpyRatePositive, &
+                                               oceanEnthalpyRateNegative, &
+                                               oceanEnthalpyReceived, &
+                                               oceanAccretionThickness
    real (kind=RKIND), dimension(:), allocatable :: removeThickness
    real (kind=RKIND), dimension(:), pointer :: areaCell
    real (kind=RKIND) :: ratio, fractionPositive, fractionNegative, thicknessLimit
@@ -1886,10 +1900,20 @@ contains
       call mpas_pool_get_array(geometryPool, 'oceanMeltShortfallThickness', oceanMeltShortfallThickness)
       call mpas_pool_get_array(geometryPool, 'oceanMeltFullRemovalMask', oceanMeltFullRemovalMask)
       call mpas_pool_get_array(geometryPool, 'oceanMeltRemovalPending', oceanMeltRemovalPending)
+      call mpas_pool_get_array(geometryPool, 'oceanAccretionFloatingSentPositive', oceanAccretionFloatingSentPositive)
+      call mpas_pool_get_array(geometryPool, 'oceanAccretionFloatingSentNegative', oceanAccretionFloatingSentNegative)
+      call mpas_pool_get_array(geometryPool, 'oceanAccretionRatePositive', oceanAccretionRatePositive)
+      call mpas_pool_get_array(geometryPool, 'oceanAccretionRateNegative', oceanAccretionRateNegative)
+      call mpas_pool_get_array(geometryPool, 'oceanEnthalpyRatePositive', oceanEnthalpyRatePositive)
+      call mpas_pool_get_array(geometryPool, 'oceanEnthalpyRateNegative', oceanEnthalpyRateNegative)
+      call mpas_pool_get_array(geometryPool, 'oceanEnthalpyReceived', oceanEnthalpyReceived)
+      call mpas_pool_get_array(geometryPool, 'oceanAccretionThickness', oceanAccretionThickness)
       call mpas_pool_get_array(meshPool, 'areaCell', areaCell)
 
       allocate(removeThickness(nCells))
       removeThickness(:) = 0.0_RKIND
+      oceanAccretionThickness(:) = 0.0_RKIND
+      oceanEnthalpyReceived(:) = 0.0_RKIND
       oceanMeltFullRemovalMask(:) = 0
 
       do i = 1, nCellsSolve
@@ -1907,6 +1931,24 @@ contains
          localSums(2) = localSums(2) + areaCell(i) * config_ice_density * fractionNegative &
                                        * oceanMeltThicknessSentNegative(i)
 
+         ! the ocean's refreezing and frazil, made against the floating mask
+         ! MALI sent with each export, go on the base of the cells that were
+         ! floating then, whether they are floating or grounded now: the ice
+         ! formed while they floated.  They are netted against the melt
+         ! removed from the same cell, but kept apart for the diagnostics.
+         oceanAccretionThickness(i) = ratio * real(glc_cpl_dt, RKIND) / config_ice_density &
+            * (oceanAccretionRatePositive(i) * oceanAccretionFloatingSentPositive(i) &
+               + oceanAccretionRateNegative(i) * oceanAccretionFloatingSentNegative(i))
+         removeThickness(i) = removeThickness(i) - oceanAccretionThickness(i)
+         localSums(3) = localSums(3) + areaCell(i) * config_ice_density * oceanAccretionThickness(i)
+         ! the enthalpy of the interface melt and refreezing, received the same
+         ! way, only for the coupler's budgets
+         oceanEnthalpyReceived(i) = ratio &
+            * (oceanEnthalpyRatePositive(i) * oceanAccretionFloatingSentPositive(i) &
+               + oceanEnthalpyRateNegative(i) * oceanAccretionFloatingSentNegative(i))
+
+         ! the cap's ledger counts melt only: accretion does not change the
+         ! fraction of the exported ice the ocean has melted
          oceanMeltFractionRemovedPositive(i) = oceanMeltFractionRemovedPositive(i) + fractionPositive
          oceanMeltFractionRemovedNegative(i) = oceanMeltFractionRemovedNegative(i) + fractionNegative
          if (((oceanMeltThicknessSentPositive(i) >= thicknessLimit) .and. &
@@ -1936,6 +1978,9 @@ contains
       'Ocean melt requested (kg): positive-parity export ', globalSums(1), &
       ', negative-parity export ', globalSums(2), &
       ', cells with full removal ', nint(globalSums(5))
+   call mpas_log_write(trim(message))
+   write(message, '(a,es24.16)') &
+      'Ocean refreezing and frazil to accrete (kg): ', globalSums(3)
    call mpas_log_write(trim(message))
 
    li_ocean_melt_removal_requested = .true.
@@ -1986,7 +2031,11 @@ contains
    integer, dimension(:,:), pointer :: orig3dOceanMask
    real (kind=RKIND), dimension(:), pointer :: iceOceanInterfaceTemperature
    real (kind=RKIND), dimension(:), pointer :: oceanMeltFractionRatePositive, &
-                                               oceanMeltFractionRateNegative
+                                               oceanMeltFractionRateNegative, &
+                                               oceanAccretionRatePositive, &
+                                               oceanAccretionRateNegative, &
+                                               oceanEnthalpyRatePositive, &
+                                               oceanEnthalpyRateNegative
    logical, pointer :: config_ocean_melt_fraction_coupling
    real(kind=RKIND), pointer :: config_invalid_value_TF
    real(kind=RKIND), pointer :: config_min_floating_frac, config_invalid_value_ocn_intr_temp
@@ -2030,6 +2079,10 @@ contains
          call mpas_pool_get_array(thermalPool, 'iceOceanInterfaceTemperature', iceOceanInterfaceTemperature)
          call mpas_pool_get_array(geometryPool, 'oceanMeltFractionRatePositive', oceanMeltFractionRatePositive)
          call mpas_pool_get_array(geometryPool, 'oceanMeltFractionRateNegative', oceanMeltFractionRateNegative)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionRatePositive', oceanAccretionRatePositive)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionRateNegative', oceanAccretionRateNegative)
+         call mpas_pool_get_array(geometryPool, 'oceanEnthalpyRatePositive', oceanEnthalpyRatePositive)
+         call mpas_pool_get_array(geometryPool, 'oceanEnthalpyRateNegative', oceanEnthalpyRateNegative)
          call mpas_pool_get_array(geometryPool, 'ismip6shelfMelt_3dThermalForcing', ismip6shelfMelt_3dThermalForcing)
          call mpas_pool_get_array(extrapOceanDataPool, 'orig3dOceanMask', orig3dOceanMask)
 !         call mpas_pool_get_array(thermalPool, 'basalOceanHeatflx',basalOceanHeatflx)
@@ -2059,14 +2112,28 @@ contains
 
             ! with config_ocean_melt_fraction_coupling, melt arrives instead as the
             ! fractions of the ice MALI made available that the ocean melted, per
-            ! second, and Foxo_ismf holds only refreezing and frazil
+            ! second, and refreezing and frazil, and the enthalpy of the interface
+            ! melt and refreezing, per unit of the floating mask MALI sent, each
+            ! for the export they were made against.  Foxo_ismf is then zero.
             oceanMeltFractionRatePositive(i) = 0.0_RKIND
             oceanMeltFractionRateNegative(i) = 0.0_RKIND
+            oceanAccretionRatePositive(i) = 0.0_RKIND
+            oceanAccretionRateNegative(i) = 0.0_RKIND
+            oceanEnthalpyRatePositive(i) = 0.0_RKIND
+            oceanEnthalpyRateNegative(i) = 0.0_RKIND
             if (config_ocean_melt_fraction_coupling) then
                if (index_x2g_So_ismf_frac_pos > 0) &
                   oceanMeltFractionRatePositive(i) = x2g_g(index_x2g_So_ismf_frac_pos, n)
                if (index_x2g_So_ismf_frac_neg > 0) &
                   oceanMeltFractionRateNegative(i) = x2g_g(index_x2g_So_ismf_frac_neg, n)
+               if (index_x2g_So_ismf_accr_pos > 0) &
+                  oceanAccretionRatePositive(i) = x2g_g(index_x2g_So_ismf_accr_pos, n)
+               if (index_x2g_So_ismf_accr_neg > 0) &
+                  oceanAccretionRateNegative(i) = x2g_g(index_x2g_So_ismf_accr_neg, n)
+               if (index_x2g_So_ismf_h_pos > 0) &
+                  oceanEnthalpyRatePositive(i) = x2g_g(index_x2g_So_ismf_h_pos, n)
+               if (index_x2g_So_ismf_h_neg > 0) &
+                  oceanEnthalpyRateNegative(i) = x2g_g(index_x2g_So_ismf_h_neg, n)
             endif
 
             ! ice-ocean interface temperature from the ocean, weighted by the ocean
@@ -2148,8 +2215,11 @@ contains
    real (kind=RKIND), dimension(:), pointer :: avgFloatingBMBFlux
    real (kind=RKIND), dimension(:), pointer :: bedTopography
    real (kind=RKIND), dimension(:), pointer :: basalConductiveFlux
-   real (kind=RKIND), dimension(:), pointer :: oceanMeltThicknessSent
-   real (kind=RKIND), dimension(:), pointer :: oceanMeltRemovedThickness, oceanMeltDebtRepaidThickness
+   real (kind=RKIND), dimension(:), pointer :: oceanMeltThicknessSent, oceanAccretionFloatingSent, &
+                                               oceanAccretionFloatingSentOther
+   integer :: localUnrecorded, globalUnrecorded
+   real (kind=RKIND), dimension(:), pointer :: oceanMeltRemovedThickness, oceanMeltDebtRepaidThickness, &
+                                               oceanEnthalpyReceived
    integer, dimension(:), pointer :: cellMask
    integer, pointer :: oceanMeltExportParity
    logical, pointer :: config_ocean_melt_fraction_coupling
@@ -2157,6 +2227,7 @@ contains
    !-------------------------------------------------------------------
 
     errorCode = 0
+    localUnrecorded = 0
 
     n = 0
     block => domain % blocklist
@@ -2192,10 +2263,15 @@ contains
          call mpas_pool_get_array(geometryPool, 'oceanMeltExportParity', oceanMeltExportParity)
          call mpas_pool_get_array(geometryPool, 'oceanMeltRemovedThickness', oceanMeltRemovedThickness)
          call mpas_pool_get_array(geometryPool, 'oceanMeltDebtRepaidThickness', oceanMeltDebtRepaidThickness)
+         call mpas_pool_get_array(geometryPool, 'oceanEnthalpyReceived', oceanEnthalpyReceived)
          if (oceanMeltExportParity < 0) then
             call mpas_pool_get_array(geometryPool, 'oceanMeltThicknessSentNegative', oceanMeltThicknessSent)
+            call mpas_pool_get_array(geometryPool, 'oceanAccretionFloatingSentNegative', oceanAccretionFloatingSent)
+            call mpas_pool_get_array(geometryPool, 'oceanAccretionFloatingSentPositive', oceanAccretionFloatingSentOther)
          else
             call mpas_pool_get_array(geometryPool, 'oceanMeltThicknessSentPositive', oceanMeltThicknessSent)
+            call mpas_pool_get_array(geometryPool, 'oceanAccretionFloatingSentPositive', oceanAccretionFloatingSent)
+            call mpas_pool_get_array(geometryPool, 'oceanAccretionFloatingSentNegative', oceanAccretionFloatingSentOther)
          endif
 
          do i = 1, nCellsSolve
@@ -2246,6 +2322,20 @@ contains
             g2x_g(index_g2x_Sg_lithop, n) = belowSeaLevelMask * thickness(i) * config_ice_density * SHR_CONST_G
             g2x_g(index_g2x_Sg_icemask_floating, n) = belowSeaLevelMask * li_mask_is_floating_ice_int(cellMask(i))
             g2x_g(index_g2x_Sg_icemask_grounded, n) = belowSeaLevelMask * li_mask_is_grounded_ice_int(cellMask(i))
+            ! the ocean sends its refreezing and frazil back per unit of this
+            ! mask, as the coupler maps it, for this export's parity, so keep the
+            ! mask itself for that parity.  An export at initialization after a
+            ! restart sends this again, so the ocean and MALI use the same mask.
+            if (config_ocean_melt_fraction_coupling .and. (oceanMeltExportParity /= 0)) then
+               oceanAccretionFloatingSent(i) = g2x_g(index_g2x_Sg_icemask_floating, n)
+               ! a restart written before the mask was recorded has none for the
+               ! other parity's export, which the ocean may still be using; the
+               ! best available is this export's mask
+               if (oceanAccretionFloatingSentOther(i) < 0.0_RKIND) then
+                  oceanAccretionFloatingSentOther(i) = oceanAccretionFloatingSent(i)
+                  localUnrecorded = localUnrecorded + 1
+               endif
+            endif
 
             ! conductive heat flux at the base of floating ice (positive down, into
             ! the ocean); zero if the thermal solver is not computing it and for ice
@@ -2283,10 +2373,30 @@ contains
                endif
             endif
 
+            ! the enthalpy of the ocean's interface melt and refreezing, as MALI
+            ! received it with the floating mask it recorded for each export, so
+            ! the coupler's heat budget sees it as MALI's floating ice did
+            if (index_g2x_Fogg_ismf_h > 0) then
+               if (config_ocean_melt_fraction_coupling) then
+                  g2x_g(index_g2x_Fogg_ismf_h, n) = oceanEnthalpyReceived(i)
+               else
+                  g2x_g(index_g2x_Fogg_ismf_h, n) = 0.0_RKIND
+               endif
+            endif
+
          end do
 
          block => block % next
     end do
+
+    if (config_ocean_melt_fraction_coupling) then
+       call mpas_dmpar_sum_int(domain % dminfo, localUnrecorded, globalUnrecorded)
+       if (globalUnrecorded > 0) then
+          call mpas_log_write('Ocean melt fraction coupling: no floating mask was recorded for the ' // &
+                              'previous export in $i cells; this export''s is used for it', &
+                              MPAS_LOG_WARN, intArgs=(/globalUnrecorded/))
+       endif
+    endif
 
   end subroutine glc_export_mct
 

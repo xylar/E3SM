@@ -24,6 +24,10 @@ module glc_cpl_indices
   integer, public :: index_x2g_So_liflfrac = 0 !ocean floating fraction used as the weight for So_tfrz_isf
   integer, public :: index_x2g_So_ismf_frac_pos = 0 !fraction of the available ice the ocean melted per second, positive-parity export
   integer, public :: index_x2g_So_ismf_frac_neg = 0 !fraction of the available ice the ocean melted per second, negative-parity export
+  integer, public :: index_x2g_So_ismf_accr_pos = 0 !accretion per unit of the exported floating fraction, positive-parity export
+  integer, public :: index_x2g_So_ismf_accr_neg = 0 !accretion per unit of the exported floating fraction, negative-parity export
+  integer, public :: index_x2g_So_ismf_h_pos = 0 !interface enthalpy per unit of the exported floating fraction, positive-parity export
+  integer, public :: index_x2g_So_ismf_h_neg = 0 !interface enthalpy per unit of the exported floating fraction, negative-parity export
 
   integer, public :: index_g2x_Fogg_rofi = 0 ! frozen runoff -> ocn
   integer, public :: index_g2x_Figg_rofi = 0 ! frozen runoff -> ice
@@ -39,6 +43,7 @@ module glc_cpl_indices
   integer, public :: index_g2x_Fogg_hcond = 0 !conductive heat flux into the ocean under floating ice
   integer, public :: index_g2x_Fogg_ismf_avail = 0 !mass of floating ice available for the ocean to melt
   integer, public :: index_g2x_Fogg_ismf_removed = 0 !mass of floating ice removed for the ocean's melt, per second
+  integer, public :: index_g2x_Fogg_ismf_h = 0 !enthalpy of the ocean's interface melt and refreezing, as received
   integer, public :: index_g2x_Sg_ismf_parity = 0 !sign alternating with each export of Fogg_ismf_avail
   integer, public :: index_g2x_Sg_icemask_coupled_fluxes = 0 !ice mask for coupled fluxes
 
@@ -91,6 +96,10 @@ contains
     index_x2g_So_liflfrac =               mct_avect_indexra(x2g,'So_liflfrac',perrwith='quiet')
     index_x2g_So_ismf_frac_pos =          mct_avect_indexra(x2g,'So_ismf_frac_pos',perrwith='quiet')
     index_x2g_So_ismf_frac_neg =          mct_avect_indexra(x2g,'So_ismf_frac_neg',perrwith='quiet')
+    index_x2g_So_ismf_accr_pos =          mct_avect_indexra(x2g,'So_ismf_accr_pos',perrwith='quiet')
+    index_x2g_So_ismf_accr_neg =          mct_avect_indexra(x2g,'So_ismf_accr_neg',perrwith='quiet')
+    index_x2g_So_ismf_h_pos =             mct_avect_indexra(x2g,'So_ismf_h_pos',perrwith='quiet')
+    index_x2g_So_ismf_h_neg =             mct_avect_indexra(x2g,'So_ismf_h_neg',perrwith='quiet')
     ! fractions of the floating ice glc made available that the ocean melted,
     ! per second, for glc's exports with each parity
     ! ice-ocean interface temperature (K) weighted by the ocean floating
@@ -140,6 +149,7 @@ contains
     index_g2x_Fogg_hcond =                mct_avect_indexra(g2x,'Fogg_hcond',perrwith='quiet')
     index_g2x_Fogg_ismf_avail =           mct_avect_indexra(g2x,'Fogg_ismf_avail',perrwith='quiet')
     index_g2x_Fogg_ismf_removed =         mct_avect_indexra(g2x,'Fogg_ismf_removed',perrwith='quiet')
+    index_g2x_Fogg_ismf_h =               mct_avect_indexra(g2x,'Fogg_ismf_h',perrwith='quiet')
     index_g2x_Sg_ismf_parity =            mct_avect_indexra(g2x,'Sg_ismf_parity',perrwith='quiet')
     ! the mass of floating ice (kg/m^2) available for the ocean to melt, and
     ! the sign of the export it comes from

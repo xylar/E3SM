@@ -4527,7 +4527,29 @@
 			packages="landIceGlcCouplingPKG"
 		/>
 		<var name="landIceGlcFreezeMass" type="real" dimensions="nCells Time" units="kg m^-2"
-			description="The ice refrozen onto floating ice per unit cell area during the current coupling interval (negative), not including frazil.  Used if config_glc_ice_shelf_coupling_cap_melt is .true."
+			description="The ice refrozen onto floating ice per unit cell area during the current coupling interval (negative), not including frazil, in cells where it cannot be sent as accretion for one of GLC's exports (where landIceGlcMeltParity is 0 or landIceGlcFloatingFraction is at or below config_glc_ice_shelf_coupling_min_floating_fraction).  Used if config_glc_ice_shelf_coupling_cap_melt is .true."
+			packages="landIceGlcCouplingPKG"
+		/>
+		<!-- The per-interval sums sent to GLC (landIceGlcMeltFraction*, landIceGlcFreezeMass,
+		     landIceGlcAccretion* and landIceGlcEnthalpy*) are not restart fields: they are reset
+		     at the start of each coupling interval and sent at its end, and restarts are written
+		     only at the end of a coupling interval (at GLC coupling boundaries), after they are
+		     sent.  If a restart could fall within a coupling interval, they would need to be
+		     added to the restart stream. -->
+		<var name="landIceGlcAccretionPositive" type="real" dimensions="nCells Time" units="kg m^-2"
+			description="The refreezing and frazil accreted onto floating ice during the current coupling interval (positive for accretion), per unit of landIceGlcFloatingFraction, for GLC's export with positive parity.  Used if config_glc_ice_shelf_coupling_cap_melt is .true."
+			packages="landIceGlcCouplingPKG"
+		/>
+		<var name="landIceGlcAccretionNegative" type="real" dimensions="nCells Time" units="kg m^-2"
+			description="The refreezing and frazil accreted onto floating ice during the current coupling interval (positive for accretion), per unit of landIceGlcFloatingFraction, for GLC's export with negative parity.  Used if config_glc_ice_shelf_coupling_cap_melt is .true."
+			packages="landIceGlcCouplingPKG"
+		/>
+		<var name="landIceGlcEnthalpyPositive" type="real" dimensions="nCells Time" units="J m^-2"
+			description="The enthalpy the ocean gained with the water melted or frozen at the ice-ocean interface during the current coupling interval, at the interface temperature relative to 0 C, per unit of landIceGlcFloatingFraction, for GLC's export with positive parity.  Used if config_glc_ice_shelf_coupling_cap_melt is .true."
+			packages="landIceGlcCouplingPKG"
+		/>
+		<var name="landIceGlcEnthalpyNegative" type="real" dimensions="nCells Time" units="J m^-2"
+			description="The enthalpy the ocean gained with the water melted or frozen at the ice-ocean interface during the current coupling interval, at the interface temperature relative to 0 C, per unit of landIceGlcFloatingFraction, for GLC's export with negative parity.  Used if config_glc_ice_shelf_coupling_cap_melt is .true."
 			packages="landIceGlcCouplingPKG"
 		/>
 		<var name="landIceFreshwaterFluxNotSentToGlc" type="real" dimensions="nCells Time" units="kg m^-2 s^-1"
