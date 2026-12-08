@@ -733,7 +733,8 @@ contains
         enddo   ! do k=kBottom,minLevelCell,-1
 
         ! accumulate frazil mass to column total
-        ! note: the accumulatedFrazilIceMass (at both time levels) is reset to zero after being sent to the coupler
+        ! note: the coupler resets only the current time level of accumulatedFrazilIceMass to zero after
+        ! sending it; the new time level is set from the current one before this loop
         accumulatedFrazilIceMassNew(iCell) = accumulatedFrazilIceMassOld(iCell) + sumNewFrazilIceThickness &
            * config_frazil_ice_density
 
