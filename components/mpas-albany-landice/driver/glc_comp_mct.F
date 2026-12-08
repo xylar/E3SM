@@ -2219,7 +2219,7 @@ contains
                                                oceanAccretionFloatingSentOther
    integer :: localUnrecorded, globalUnrecorded
    real (kind=RKIND), dimension(:), pointer :: oceanMeltRemovedThickness, oceanMeltDebtRepaidThickness, &
-                                               oceanEnthalpyReceived
+                                               oceanAccretionCreditPlacedThickness, oceanEnthalpyReceived
    integer, dimension(:), pointer :: cellMask
    integer, pointer :: oceanMeltExportParity
    logical, pointer :: config_ocean_melt_fraction_coupling
@@ -2263,6 +2263,8 @@ contains
          call mpas_pool_get_array(geometryPool, 'oceanMeltExportParity', oceanMeltExportParity)
          call mpas_pool_get_array(geometryPool, 'oceanMeltRemovedThickness', oceanMeltRemovedThickness)
          call mpas_pool_get_array(geometryPool, 'oceanMeltDebtRepaidThickness', oceanMeltDebtRepaidThickness)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionCreditPlacedThickness', &
+                                  oceanAccretionCreditPlacedThickness)
          call mpas_pool_get_array(geometryPool, 'oceanEnthalpyReceived', oceanEnthalpyReceived)
          if (oceanMeltExportParity < 0) then
             call mpas_pool_get_array(geometryPool, 'oceanMeltThicknessSentNegative', oceanMeltThicknessSent)
@@ -2361,12 +2363,15 @@ contains
             endif
 
             ! the mass of floating ice removed in this run for the ocean's melt
-            ! over the last interval, per unit area and per second of the coupling
-            ! interval, so the coupler's budget sees what glc actually took up
+            ! over the last interval, less the ice added for its accretion
+            ! (including debt repaid and credit placed), per unit area and per
+            ! second of the coupling interval, so the coupler's budget sees what
+            ! glc actually took up
             if (index_g2x_Fogg_ismf_removed > 0) then
                if (config_ocean_melt_fraction_coupling) then
                   g2x_g(index_g2x_Fogg_ismf_removed, n) = config_ice_density &
-                     * (oceanMeltRemovedThickness(i) + oceanMeltDebtRepaidThickness(i)) &
+                     * (oceanMeltRemovedThickness(i) + oceanMeltDebtRepaidThickness(i) &
+                        - oceanAccretionCreditPlacedThickness(i)) &
                      / real(glc_cpl_dt, RKIND)
                else
                   g2x_g(index_g2x_Fogg_ismf_removed, n) = 0.0_RKIND

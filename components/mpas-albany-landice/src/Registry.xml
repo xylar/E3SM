@@ -596,7 +596,7 @@
 			    possible_values="Any positive real value"
 		/>
 		<nml_option name="config_ocean_melt_debt_redistribution" type="character" default_value="neighbors" units="unitless"
-			    description="If config_ocean_melt_fraction_coupling is .true., how ocean-melt debt is repaid.  With 'neighbors', from the cell's own floating ice and then its neighbors', carrying what remains to the next coupling interval.  With 'basin', the same, and then debt still owed is spread over the floating ice of each basin labeled by iceBasinId, in proportion to each cell's floating ice and at most all of it, in the same time step.  With 'basin', a cell whose iceBasinId is 0 (no basin) stops the run if it holds floating ice or debt its neighbors could not repay."
+			    description="If config_ocean_melt_fraction_coupling is .true., how ocean-melt debt is repaid.  With 'neighbors', from the cell's own floating ice and then its neighbors', carrying what remains to the next coupling interval.  With 'basin', the same, and then debt still owed is spread over the floating ice of each basin labeled by iceBasinId, in proportion to each cell's floating ice and at most all of it, in the same time step.  With 'basin', a cell whose iceBasinId is 0 (no basin) stops the run if it holds floating ice or debt its neighbors could not repay.  Accretion credit (oceanAccretionCredit), the accretion MALI could not add because a cell held no ice, is settled the same way by adding ice instead of removing it, after debt and credit cancel in each cell and, with 'basin', across each basin."
 			    possible_values="'neighbors' or 'basin'"
 		/>
 	</nml_record>
@@ -1063,6 +1063,7 @@
                         <var name="oceanAccretionFloatingSentPositive"/>
                         <var name="oceanAccretionFloatingSentNegative"/>
                         <var name="oceanMeltDebt"/>
+                        <var name="oceanAccretionCredit"/>
                         <var name="iceBasinId"/>
                         <var name="regionCellMasks"/>
                         <var name="regionEdgeMasks"/>
@@ -1550,7 +1551,7 @@ is the value of that variable from the *previous* time level!
                      description="The ice thickness the ocean accreted by refreezing and frazil over the last coupling interval, to be added to the base of each cell in the interval's first time step, whether the cell is floating or grounded then.  Used if config_ocean_melt_fraction_coupling is .true."
                 />
                 <var name="oceanAccretionNotAppliedThickness" type="real" dimensions="nCells Time" units="m"
-                     description="The ice thickness the ocean accreted that could not be added in the first time step of the current coupling interval because the cell held no ice.  Should be zero.  Used if config_ocean_melt_fraction_coupling is .true."
+                     description="The ice thickness the ocean accreted that could not be added in the first time step of the current coupling interval because the cell held no ice.  It becomes accretion credit (oceanAccretionCredit).  Used if config_ocean_melt_fraction_coupling is .true."
                 />
                 <var name="oceanMeltRemovedThickness" type="real" dimensions="nCells Time" units="m"
                      description="The ice thickness removed in the first time step of the current coupling interval because the ocean melted it, less the thickness added because the ocean accreted it (negative where accretion exceeded melt).  Used if config_ocean_melt_fraction_coupling is .true."
@@ -1575,6 +1576,21 @@ is the value of that variable from the *previous* time level!
                 />
                 <var name="oceanMeltDebtBasinRepaidThickness" type="real" dimensions="nCells Time" units="m"
                      description="The part of oceanMeltDebtRepaidThickness removed to repay debt spread over the cell's basin.  Used if config_ocean_melt_fraction_coupling is .true. and config_ocean_melt_debt_redistribution is 'basin'."
+                />
+                <var name="oceanAccretionCredit" type="real" dimensions="nCells Time" units="kg m^-2"
+                     description="The ice mass the ocean accreted by refreezing and frazil that MALI has not yet added, per unit cell area: accretion the cell could not take in the first time step of a coupling interval because it held no ice (oceanAccretionNotAppliedThickness), less what has since been netted against ocean-melt debt or added to the floating ice of the cell, its neighbors or, with config_ocean_melt_debt_redistribution = 'basin', its basin.  Not melt.  Settled in the first time step of each coupling interval, like oceanMeltDebt.  Used if config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="oceanAccretionCreditNetted" type="real" dimensions="nCells Time" units="kg m^-2"
+                     description="The part of the cell's oceanAccretionCredit cancelled against ocean-melt debt, in the cell or across its basin, in the first time step of the current coupling interval.  No ice is added or removed for it.  Used if config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="oceanAccretionCreditPlacedThickness" type="real" dimensions="nCells Time" units="m"
+                     description="The ice thickness added to the base of the cell in the first time step of the current coupling interval to settle accretion credit, its own, its neighbors' or, with config_ocean_melt_debt_redistribution = 'basin', its basin's.  Used if config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="oceanAccretionCreditNeighborPlacedThickness" type="real" dimensions="nCells Time" units="m"
+                     description="The part of oceanAccretionCreditPlacedThickness that settles the credit of the cell's neighbors.  Used if config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="oceanAccretionCreditBasinPlacedThickness" type="real" dimensions="nCells Time" units="m"
+                     description="The part of oceanAccretionCreditPlacedThickness that settles accretion credit spread over the cell's basin.  Used if config_ocean_melt_fraction_coupling is .true. and config_ocean_melt_debt_redistribution is 'basin'."
                 />
                 <var name="iceBasinId" type="integer" dimensions="nCells" units="unitless" default_value="0"
                      description="The basin each cell belongs to, numbered from 1; 0 means no basin.  Fixed for the run.  Idealized configurations use 1 on every cell.  Ocean-melt debt that a cell and its neighbors cannot repay is spread over the floating ice of its basin if config_ocean_melt_debt_redistribution is 'basin'."

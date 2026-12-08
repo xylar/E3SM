@@ -179,6 +179,10 @@ contains
       real (kind=RKIND), dimension(:), pointer ::  floatingBasalMassBalApplied
       real (kind=RKIND), dimension(:), pointer ::  oceanMeltShortfallThickness
       real (kind=RKIND), dimension(:), pointer ::  oceanAccretionThickness, oceanAccretionNotAppliedThickness
+      real (kind=RKIND), dimension(:), pointer ::  oceanAccretionCredit, oceanAccretionCreditNetted, &
+                                                   oceanAccretionCreditPlacedThickness, &
+                                                   oceanAccretionCreditNeighborPlacedThickness, &
+                                                   oceanAccretionCreditBasinPlacedThickness
       integer, dimension(:), pointer :: oceanMeltFullRemovalMask
       real (kind=RKIND), dimension(:), pointer ::  calvingThickness
       real (kind=RKIND), dimension(:), pointer ::  calvingThicknessGrounded
@@ -224,6 +228,9 @@ contains
       real (kind=RKIND), pointer ::  totalGroundedBasalMassBal, totalFloatingBasalMassBal
       real (kind=RKIND), pointer ::  totalOceanMeltShortfall, oceanMeltFullRemovalCount
       real (kind=RKIND), pointer ::  totalOceanAccretion, totalOceanAccretionNotApplied
+      real (kind=RKIND), pointer ::  totalOceanAccretionCredit, totalOceanAccretionCreditNetted, &
+                                     totalOceanAccretionCreditPlaced, totalOceanAccretionCreditPlacedNeighbors, &
+                                     totalOceanAccretionCreditPlacedBasin
       real (kind=RKIND), pointer ::  avgNetAccumulation
       real (kind=RKIND), pointer ::  avgGroundedBasalMelt
       real (kind=RKIND), pointer ::  avgSubshelfMelt
@@ -256,6 +263,9 @@ contains
       real (kind=RKIND) ::  blockSumGroundedBasalMassBal, blockSumFloatingBasalMassBal
       real (kind=RKIND) ::  blockSumOceanMeltShortfall, blockSumOceanMeltFullRemoval
       real (kind=RKIND) ::  blockSumOceanAccretion, blockSumOceanAccretionNotApplied
+      real (kind=RKIND) ::  blockSumOceanAccretionCredit, blockSumOceanAccretionCreditNetted, &
+                            blockSumOceanAccretionCreditPlaced, blockSumOceanAccretionCreditPlacedNeighbors, &
+                            blockSumOceanAccretionCreditPlacedBasin
       real (kind=RKIND) ::  blockSumCalvingFlux
       real (kind=RKIND) ::  blockSumCalvingFluxGrounded
       real (kind=RKIND) ::  blockSumFaceMeltingFlux
@@ -279,7 +289,7 @@ contains
       real (kind=RKIND) ::  totalFlotationFraction
 
       ! variables for processing stats
-      integer, parameter :: kMaxVariables = 35 ! Increase if number of stats increase
+      integer, parameter :: kMaxVariables = 40 ! Increase if number of stats increase
       integer :: nVars
       real (kind=RKIND), dimension(kMaxVariables) :: reductions, sums, mins, maxes
 
@@ -304,6 +314,11 @@ contains
       blockSumOceanMeltShortfall = 0.0_RKIND
       blockSumOceanAccretion = 0.0_RKIND
       blockSumOceanAccretionNotApplied = 0.0_RKIND
+      blockSumOceanAccretionCredit = 0.0_RKIND
+      blockSumOceanAccretionCreditNetted = 0.0_RKIND
+      blockSumOceanAccretionCreditPlaced = 0.0_RKIND
+      blockSumOceanAccretionCreditPlacedNeighbors = 0.0_RKIND
+      blockSumOceanAccretionCreditPlacedBasin = 0.0_RKIND
       blockSumOceanMeltFullRemoval = 0.0_RKIND
       blockSumCalvingFlux = 0.0_RKIND
       blockSumCalvingFluxGrounded = 0.0_RKIND
@@ -364,6 +379,14 @@ contains
          call mpas_pool_get_array(geometryPool, 'oceanMeltShortfallThickness', oceanMeltShortfallThickness)
          call mpas_pool_get_array(geometryPool, 'oceanAccretionThickness', oceanAccretionThickness)
          call mpas_pool_get_array(geometryPool, 'oceanAccretionNotAppliedThickness', oceanAccretionNotAppliedThickness)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionCredit', oceanAccretionCredit)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionCreditNetted', oceanAccretionCreditNetted)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionCreditPlacedThickness', &
+                                  oceanAccretionCreditPlacedThickness)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionCreditNeighborPlacedThickness', &
+                                  oceanAccretionCreditNeighborPlacedThickness)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionCreditBasinPlacedThickness', &
+                                  oceanAccretionCreditBasinPlacedThickness)
          call mpas_pool_get_array(geometryPool, 'oceanMeltFullRemovalMask', oceanMeltFullRemovalMask)
          call mpas_pool_get_array(geometryPool, 'calvingThickness', calvingThickness)
          call mpas_pool_get_array(geometryPool, 'calvingThicknessGrounded', calvingThicknessGrounded)
@@ -442,6 +465,17 @@ contains
             blockSumOceanAccretion = blockSumOceanAccretion + areaCell(iCell) * oceanAccretionThickness(iCell) * rhoi
             blockSumOceanAccretionNotApplied = blockSumOceanAccretionNotApplied &
                                                + areaCell(iCell) * oceanAccretionNotAppliedThickness(iCell) * rhoi
+            ! accretion credit (kg): netted against debt, placed on floating ice
+            ! (in all, on neighbors, over basins) and carried
+            blockSumOceanAccretionCreditNetted = blockSumOceanAccretionCreditNetted &
+                                                 + areaCell(iCell) * oceanAccretionCreditNetted(iCell)
+            blockSumOceanAccretionCreditPlaced = blockSumOceanAccretionCreditPlaced &
+                                                 + areaCell(iCell) * oceanAccretionCreditPlacedThickness(iCell) * rhoi
+            blockSumOceanAccretionCreditPlacedNeighbors = blockSumOceanAccretionCreditPlacedNeighbors &
+               + areaCell(iCell) * oceanAccretionCreditNeighborPlacedThickness(iCell) * rhoi
+            blockSumOceanAccretionCreditPlacedBasin = blockSumOceanAccretionCreditPlacedBasin &
+               + areaCell(iCell) * oceanAccretionCreditBasinPlacedThickness(iCell) * rhoi
+            blockSumOceanAccretionCredit = blockSumOceanAccretionCredit + areaCell(iCell) * oceanAccretionCredit(iCell)
 
             ! mass loss due do calving (kg yr^{-1})
             blockSumCalvingFlux = blockSumCalvingFlux + calvingThickness(iCell) * &
@@ -592,11 +626,16 @@ contains
       else
          nVars = 18
       endif
-      sums(nVars + 1) = blockSumOceanAccretion
-      sums(nVars + 2) = blockSumOceanAccretionNotApplied
-      sums(nVars + 3) = blockSumOceanMeltShortfall
-      sums(nVars + 4) = blockSumOceanMeltFullRemoval
-      nVars = nVars + 4
+      sums(nVars + 1) = blockSumOceanAccretionCreditNetted
+      sums(nVars + 2) = blockSumOceanAccretionCreditPlaced
+      sums(nVars + 3) = blockSumOceanAccretionCreditPlacedNeighbors
+      sums(nVars + 4) = blockSumOceanAccretionCreditPlacedBasin
+      sums(nVars + 5) = blockSumOceanAccretionCredit
+      sums(nVars + 6) = blockSumOceanAccretion
+      sums(nVars + 7) = blockSumOceanAccretionNotApplied
+      sums(nVars + 8) = blockSumOceanMeltShortfall
+      sums(nVars + 9) = blockSumOceanMeltFullRemoval
+      nVars = nVars + 9
 
       call mpas_dmpar_sum_real_array(dminfo, nVars, sums(1:nVars), reductions(1:nVars))
 
@@ -623,6 +662,13 @@ contains
          call mpas_pool_get_array(globalStatsAMPool, 'totalOceanMeltShortfall', totalOceanMeltShortfall)
          call mpas_pool_get_array(globalStatsAMPool, 'totalOceanAccretion', totalOceanAccretion)
          call mpas_pool_get_array(globalStatsAMPool, 'totalOceanAccretionNotApplied', totalOceanAccretionNotApplied)
+         call mpas_pool_get_array(globalStatsAMPool, 'totalOceanAccretionCredit', totalOceanAccretionCredit)
+         call mpas_pool_get_array(globalStatsAMPool, 'totalOceanAccretionCreditNetted', totalOceanAccretionCreditNetted)
+         call mpas_pool_get_array(globalStatsAMPool, 'totalOceanAccretionCreditPlaced', totalOceanAccretionCreditPlaced)
+         call mpas_pool_get_array(globalStatsAMPool, 'totalOceanAccretionCreditPlacedNeighbors', &
+                                  totalOceanAccretionCreditPlacedNeighbors)
+         call mpas_pool_get_array(globalStatsAMPool, 'totalOceanAccretionCreditPlacedBasin', &
+                                  totalOceanAccretionCreditPlacedBasin)
          call mpas_pool_get_array(globalStatsAMPool, 'oceanMeltFullRemovalCount', oceanMeltFullRemovalCount)
          call mpas_pool_get_array(globalStatsAMPool, 'avgSubshelfMelt', avgSubshelfMelt)
          call mpas_pool_get_array(globalStatsAMPool, 'totalCalvingFlux', totalCalvingFlux)
@@ -675,6 +721,11 @@ contains
             totalChnlWaterFluxTerrestrialMargin = reductions(28)
             totalFlotationFraction = reductions(29)
          endif
+         totalOceanAccretionCreditNetted = reductions(nVars - 8)
+         totalOceanAccretionCreditPlaced = reductions(nVars - 7)
+         totalOceanAccretionCreditPlacedNeighbors = reductions(nVars - 6)
+         totalOceanAccretionCreditPlacedBasin = reductions(nVars - 5)
+         totalOceanAccretionCredit = reductions(nVars - 4)
          totalOceanAccretion = reductions(nVars - 3)
          totalOceanAccretionNotApplied = reductions(nVars - 2)
          totalOceanMeltShortfall = reductions(nVars - 1)

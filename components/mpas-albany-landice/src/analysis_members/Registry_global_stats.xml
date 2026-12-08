@@ -89,7 +89,22 @@
                         description="total ice mass the ocean accreted by refreezing and frazil over the last coupling interval, to be added to the base of the ice in the first time step of the current coupling interval (oceanAccretionThickness).  Not melt.  Zero unless config_ocean_melt_fraction_coupling is .true."
                 />
                 <var name="totalOceanAccretionNotApplied" type="real" dimensions="Time" units="kg"
-                        description="total ice mass the ocean accreted, net of its melt in the same cell, that MALI could not add in the first time step of the current coupling interval because cells held no ice (oceanAccretionNotAppliedThickness).  Should be zero.  Zero unless config_ocean_melt_fraction_coupling is .true."
+                        description="total ice mass the ocean accreted, net of its melt in the same cell, that MALI could not add in the first time step of the current coupling interval because cells held no ice (oceanAccretionNotAppliedThickness).  It becomes accretion credit, created this interval.  Zero unless config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="totalOceanAccretionCreditNetted" type="real" dimensions="Time" units="kg"
+                        description="total accretion credit cancelled against ocean-melt debt in the first time step of the current coupling interval (oceanAccretionCreditNetted); the debt fell by the same mass.  No ice is added or removed for it.  Zero unless config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="totalOceanAccretionCreditPlaced" type="real" dimensions="Time" units="kg"
+                        description="total ice mass added to the floating ice in the first time step of the current coupling interval to settle accretion credit (oceanAccretionCreditPlacedThickness): by the cell holding it, its neighbors and its basin.  Not melt.  Zero unless config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="totalOceanAccretionCreditPlacedNeighbors" type="real" dimensions="Time" units="kg"
+                        description="the part of totalOceanAccretionCreditPlaced added to the neighbors of the cells holding the credit (oceanAccretionCreditNeighborPlacedThickness).  Zero unless config_ocean_melt_fraction_coupling is .true."
+                />
+                <var name="totalOceanAccretionCreditPlacedBasin" type="real" dimensions="Time" units="kg"
+                        description="the part of totalOceanAccretionCreditPlaced spread over the floating ice of the basins (oceanAccretionCreditBasinPlacedThickness).  Zero unless config_ocean_melt_fraction_coupling is .true. and config_ocean_melt_debt_redistribution is 'basin'."
+                />
+                <var name="totalOceanAccretionCredit" type="real" dimensions="Time" units="kg"
+                        description="total accretion credit carried to the next coupling interval (oceanAccretionCredit), after the first time step of the current one.  Zero unless config_ocean_melt_fraction_coupling is .true."
                 />
                 <var name="oceanMeltFullRemovalCount" type="real" dimensions="Time" units="unitless"
                         description="the number of cells thicker than config_ocean_melt_reference_thickness in which the ocean melted all the ice MALI made available, in the first time step of the current coupling interval (oceanMeltFullRemovalMask).  Should be zero; if not, the reference thickness is too small.  Zero unless config_ocean_melt_fraction_coupling is .true."

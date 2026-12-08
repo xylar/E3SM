@@ -1731,8 +1731,9 @@ module li_time_integration_fe_rk
 !>  Records the net removed mass in oceanMeltRemovalPending (subtracted from
 !>  the applied basal mass balance at the end of the step), any melt the
 !>  column could not cover (the shortfall, which becomes debt) and any
-!>  accretion that could not be added because the column held no ice.  The
-!>  melt and the accretion are logged apart.  Updates halos; masks are not
+!>  accretion that could not be added because the column held no ice (which
+!>  becomes credit), then nets and settles debt and credit.  The melt and
+!>  the accretion are logged apart.  Updates halos; masks are not
 !>  recomputed here.
 !-----------------------------------------------------------------------
    subroutine apply_ocean_melt_removal(domain, err)
@@ -1751,6 +1752,7 @@ module li_time_integration_fe_rk
       real (kind=RKIND), pointer :: config_ice_density
       integer, pointer :: nCellsSolve
       real (kind=RKIND), dimension(5) :: localSums, globalSums
+      real (kind=RKIND), dimension(2) :: stockBefore, stockNew
       character (len=StrKIND) :: message
       integer :: i, err_tmp
 
@@ -1812,9 +1814,15 @@ module li_time_integration_fe_rk
          'Ocean melt removed less accretion added, net (kg): ', globalSums(3)
       call mpas_log_write(trim(message))
 
-      ! melt that the cells' ice could not cover becomes debt, repaid from
-      ! floating ice: the cell's own first, then its neighbors'
-      call repay_ocean_melt_debt(domain, err_tmp)
+      ! melt that the cells' ice could not cover becomes debt and accretion
+      ! they could not take becomes credit; the two cancel where they meet,
+      ! and the rest is settled with floating ice: the cell's own first, then
+      ! its neighbors', then (with 'basin') its basin's
+      call net_ocean_melt_debt_and_credit(domain, stockBefore, stockNew, err_tmp)
+      err = ior(err, err_tmp)
+      call settle_ocean_melt_balance(domain, 1, stockBefore(1), stockNew(1), err_tmp)
+      err = ior(err, err_tmp)
+      call settle_ocean_melt_balance(domain, -1, stockBefore(2), stockNew(2), err_tmp)
       err = ior(err, err_tmp)
 
       ! the thickness and tracers changed on owned cells
@@ -1832,54 +1840,53 @@ module li_time_integration_fe_rk
 
 
 !-----------------------------------------------------------------------
-!  routine repay_ocean_melt_debt
+!  routine net_ocean_melt_debt_and_credit
 !
-!> \brief   Repays the ice the ocean melted that MALI could not remove
+!> \brief   Adds this interval's debt and credit and cancels them where they meet
 !> \details
-!>  Adds this interval's shortfall to each cell's oceanMeltDebt (a mass per
-!>  unit cell area) and repays the debt from floating ice: first from the
-!>  cell's own, then from its nearest neighbors', shared in proportion to
-!>  the floating ice each holds after its own repayment.  No neighbor gives
-!>  more than its floating ice divided by its number of neighbors, so the
-!>  pulls on a cell never exceed its ice.  If
-!>  config_ocean_melt_debt_redistribution is 'basin', debt still owed is
-!>  then spread over the floating ice of its basin (see
-!>  spread_ocean_melt_debt_over_basins).  Whatever remains is carried to
-!>  the next coupling interval.  Every cell computes the pulls on it from
-!>  its neighbors' debts and ice, so the result does not depend on the
-!>  decomposition.  The repaid ice is removed from the base of each column,
-!>  recorded in oceanMeltDebtRepaidThickness and added to the applied basal
-!>  mass balance with the rest of the interval's removal.
+!>  Adds this interval's shortfall to each cell's oceanMeltDebt and the
+!>  accretion it could not add (no ice) to its oceanAccretionCredit, both as
+!>  masses per unit cell area.  Debt and credit then cancel in each cell, and,
+!>  if config_ocean_melt_debt_redistribution is 'basin', across each basin:
+!>  every cell's debt and credit are cut by the same fractions, so the basin
+!>  loses the smaller of its debt and credit from both.  No ice is added or
+!>  removed for the cancelled mass, which is recorded in
+!>  oceanAccretionCreditNetted and logged.  Returns the global debt and
+!>  credit before this interval and the new amounts, for the logs of
+!>  settle_ocean_melt_balance.
 !-----------------------------------------------------------------------
-   subroutine repay_ocean_melt_debt(domain, err)
+   subroutine net_ocean_melt_debt_and_credit(domain, stockBefore, stockNew, err)
 
       type (domain_type), intent(inout) :: domain
+      real (kind=RKIND), dimension(2), intent(out) :: stockBefore !< debt, credit before this interval (kg)
+      real (kind=RKIND), dimension(2), intent(out) :: stockNew    !< debt, credit added this interval (kg)
       integer, intent(out) :: err
 
       type (block_type), pointer :: block
-      type (mpas_pool_type), pointer :: meshPool, geometryPool, thermalPool, scratchPool
+      type (mpas_pool_type), pointer :: meshPool, geometryPool
       real (kind=RKIND), dimension(:), pointer :: oceanMeltDebt, oceanMeltShortfallThickness, &
-                                                  oceanMeltDebtRepaidThickness, &
-                                                  oceanMeltRemovalPending, thickness, areaCell
-      integer, dimension(:), pointer :: cellMask, nEdgesOnCell
-      integer, dimension(:,:), pointer :: cellsOnCell
+                                                  oceanAccretionCredit, oceanAccretionNotAppliedThickness, &
+                                                  oceanAccretionCreditNetted, areaCell
+      integer, dimension(:), pointer :: basinId
       real (kind=RKIND), pointer :: config_ice_density
       character (len=StrKIND), pointer :: config_ocean_melt_debt_redistribution
-      integer, pointer :: nCells, nCellsSolve
-      real (kind=RKIND), dimension(:), allocatable :: ownPay, remaining, iceAfter, pull, paidByNeighbors, &
-                                                      repayThickness
-      real (kind=RKIND), dimension(7) :: localSums, globalSums
-      real (kind=RKIND), dimension(2) :: localMax, globalMax
-      real (kind=RKIND) :: share, available, deficit
+      integer, pointer :: nCellsSolve
+      real (kind=RKIND), dimension(:), allocatable :: localDebt, localCredit, globalDebt, globalCredit, &
+                                                      debtFraction, creditFraction
+      real (kind=RKIND), dimension(6) :: localSums, globalSums
+      real (kind=RKIND) :: netted
       character (len=StrKIND) :: message
-      integer :: i, j, iNeighbor, jNeighbor, err_tmp
+      integer :: i, iBasin, nBasins, localMaxId
 
       err = 0
       localSums(:) = 0.0_RKIND
-      localMax(:) = 0.0_RKIND
       call mpas_pool_get_config(liConfigs, 'config_ice_density', config_ice_density)
+      call mpas_pool_get_config(liConfigs, 'config_ocean_melt_debt_redistribution', &
+                                config_ocean_melt_debt_redistribution)
 
-      ! this interval's shortfall becomes debt on owned cells
+      ! this interval's shortfall becomes debt and its accretion that could
+      ! not be added becomes credit; they cancel in each cell
+      localMaxId = 0
       block => domain % blocklist
       do while (associated(block))
          call mpas_pool_get_subpool(block % structs, 'mesh', meshPool)
@@ -1888,17 +1895,185 @@ module li_time_integration_fe_rk
          call mpas_pool_get_array(meshPool, 'areaCell', areaCell)
          call mpas_pool_get_array(geometryPool, 'oceanMeltDebt', oceanMeltDebt)
          call mpas_pool_get_array(geometryPool, 'oceanMeltShortfallThickness', oceanMeltShortfallThickness)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionCredit', oceanAccretionCredit)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionNotAppliedThickness', &
+                                  oceanAccretionNotAppliedThickness)
+         call mpas_pool_get_array(geometryPool, 'oceanAccretionCreditNetted', oceanAccretionCreditNetted)
+         call mpas_pool_get_array(geometryPool, oceanMeltDebtBasinField, basinId)
+         oceanAccretionCreditNetted(:) = 0.0_RKIND
          do i = 1, nCellsSolve
             localSums(1) = localSums(1) + areaCell(i) * oceanMeltDebt(i)
             localSums(2) = localSums(2) + areaCell(i) * config_ice_density * oceanMeltShortfallThickness(i)
             oceanMeltDebt(i) = oceanMeltDebt(i) + config_ice_density * oceanMeltShortfallThickness(i)
+            localSums(3) = localSums(3) + areaCell(i) * oceanAccretionCredit(i)
+            localSums(4) = localSums(4) + areaCell(i) * config_ice_density * oceanAccretionNotAppliedThickness(i)
+            oceanAccretionCredit(i) = oceanAccretionCredit(i) &
+                                      + config_ice_density * oceanAccretionNotAppliedThickness(i)
+            netted = min(max(oceanMeltDebt(i), 0.0_RKIND), max(oceanAccretionCredit(i), 0.0_RKIND))
+            if (netted > 0.0_RKIND) then
+               oceanMeltDebt(i) = oceanMeltDebt(i) - netted
+               oceanAccretionCredit(i) = oceanAccretionCredit(i) - netted
+               oceanAccretionCreditNetted(i) = netted
+               localSums(5) = localSums(5) + areaCell(i) * netted
+            endif
+            localMaxId = max(localMaxId, basinId(i))
          end do
          block => block % next
       end do
 
-      ! the removal changed the thickness on owned cells
+      ! with 'basin', what is left cancels across each basin; cells with no
+      ! basin keep theirs (settle_ocean_melt_balance stops the run if they
+      ! still hold any after their neighbors)
+      if (trim(config_ocean_melt_debt_redistribution) == 'basin') then
+         call mpas_dmpar_max_int(domain % dminfo, localMaxId, nBasins)
+      else
+         nBasins = 0
+      endif
+      if (nBasins >= 1) then
+         allocate(localDebt(nBasins), localCredit(nBasins), globalDebt(nBasins), globalCredit(nBasins), &
+                  debtFraction(nBasins), creditFraction(nBasins))
+         localDebt(:) = 0.0_RKIND
+         localCredit(:) = 0.0_RKIND
+         block => domain % blocklist
+         do while (associated(block))
+            call mpas_pool_get_subpool(block % structs, 'mesh', meshPool)
+            call mpas_pool_get_subpool(block % structs, 'geometry', geometryPool)
+            call mpas_pool_get_dimension(meshPool, 'nCellsSolve', nCellsSolve)
+            call mpas_pool_get_array(meshPool, 'areaCell', areaCell)
+            call mpas_pool_get_array(geometryPool, 'oceanMeltDebt', oceanMeltDebt)
+            call mpas_pool_get_array(geometryPool, 'oceanAccretionCredit', oceanAccretionCredit)
+            call mpas_pool_get_array(geometryPool, oceanMeltDebtBasinField, basinId)
+            do i = 1, nCellsSolve
+               iBasin = basinId(i)
+               if (iBasin < 1) cycle
+               localDebt(iBasin) = localDebt(iBasin) + areaCell(i) * max(oceanMeltDebt(i), 0.0_RKIND)
+               localCredit(iBasin) = localCredit(iBasin) + areaCell(i) * max(oceanAccretionCredit(i), 0.0_RKIND)
+            end do
+            block => block % next
+         end do
+         call mpas_dmpar_sum_real_array(domain % dminfo, nBasins, localDebt, globalDebt)
+         call mpas_dmpar_sum_real_array(domain % dminfo, nBasins, localCredit, globalCredit)
+         do iBasin = 1, nBasins
+            netted = min(globalDebt(iBasin), globalCredit(iBasin))
+            if (netted > 0.0_RKIND) then
+               debtFraction(iBasin) = netted / globalDebt(iBasin)
+               creditFraction(iBasin) = netted / globalCredit(iBasin)
+            else
+               debtFraction(iBasin) = 0.0_RKIND
+               creditFraction(iBasin) = 0.0_RKIND
+            endif
+         end do
+         block => domain % blocklist
+         do while (associated(block))
+            call mpas_pool_get_subpool(block % structs, 'mesh', meshPool)
+            call mpas_pool_get_subpool(block % structs, 'geometry', geometryPool)
+            call mpas_pool_get_dimension(meshPool, 'nCellsSolve', nCellsSolve)
+            call mpas_pool_get_array(meshPool, 'areaCell', areaCell)
+            call mpas_pool_get_array(geometryPool, 'oceanMeltDebt', oceanMeltDebt)
+            call mpas_pool_get_array(geometryPool, 'oceanAccretionCredit', oceanAccretionCredit)
+            call mpas_pool_get_array(geometryPool, 'oceanAccretionCreditNetted', oceanAccretionCreditNetted)
+            call mpas_pool_get_array(geometryPool, oceanMeltDebtBasinField, basinId)
+            do i = 1, nCellsSolve
+               iBasin = basinId(i)
+               if (iBasin < 1) cycle
+               if (creditFraction(iBasin) <= 0.0_RKIND) cycle
+               if (oceanMeltDebt(i) > 0.0_RKIND) then
+                  oceanMeltDebt(i) = oceanMeltDebt(i) * (1.0_RKIND - debtFraction(iBasin))
+               endif
+               if (oceanAccretionCredit(i) > 0.0_RKIND) then
+                  netted = oceanAccretionCredit(i) * creditFraction(iBasin)
+                  oceanAccretionCredit(i) = oceanAccretionCredit(i) * (1.0_RKIND - creditFraction(iBasin))
+                  oceanAccretionCreditNetted(i) = oceanAccretionCreditNetted(i) + netted
+                  localSums(6) = localSums(6) + areaCell(i) * netted
+               endif
+            end do
+            block => block % next
+         end do
+         deallocate(localDebt, localCredit, globalDebt, globalCredit, debtFraction, creditFraction)
+      endif
+
+      call mpas_dmpar_sum_real_array(domain % dminfo, 6, localSums, globalSums)
+      stockBefore(1) = globalSums(1)
+      stockNew(1) = globalSums(2)
+      stockBefore(2) = globalSums(3)
+      stockNew(2) = globalSums(4)
+      write(message, '(a,es24.16,a,es24.16)') &
+         'Ocean melt debt and accretion credit netted (kg): in cells ', globalSums(5), &
+         ', across basins ', globalSums(6)
+      call mpas_log_write(trim(message))
+
+   end subroutine net_ocean_melt_debt_and_credit
+
+
+!-----------------------------------------------------------------------
+!  routine settle_ocean_melt_balance
+!
+!> \brief   Repays ocean-melt debt or places accretion credit
+!> \details
+!>  With balanceSign = 1, repays oceanMeltDebt, the ice the ocean melted that MALI
+!>  could not remove, by removing floating ice; with balanceSign = -1, places
+!>  oceanAccretionCredit, the ice the ocean accreted that MALI could not add,
+!>  by adding it to floating ice.  Both are masses per unit cell area, already
+!>  netted against each other (net_ocean_melt_debt_and_credit).  First the
+!>  cell's own floating ice settles what it can (all of a credit), then its
+!>  nearest neighbors', shared in proportion to the floating ice each holds
+!>  after its own settling.  For debt, no neighbor gives more than its
+!>  floating ice divided by its number of neighbors, so the pulls on a cell
+!>  never exceed its ice; credit has no such limit.  If
+!>  config_ocean_melt_debt_redistribution is 'basin', what is still held is
+!>  then spread over the floating ice of its basin (see
+!>  spread_ocean_melt_balance_over_basins).  Whatever remains is carried to
+!>  the next coupling interval.  Every cell computes the pulls on it from its
+!>  neighbors' balances and ice, so the result does not depend on the
+!>  decomposition.  The ice is removed from or added to the base of each
+!>  column (added ice takes the column's basal tracers), recorded in
+!>  oceanMeltDebtRepaidThickness or oceanAccretionCreditPlacedThickness, and
+!>  counted in the applied basal mass balance with the rest of the interval's
+!>  removal.
+!-----------------------------------------------------------------------
+   subroutine settle_ocean_melt_balance(domain, balanceSign, stockBefore, stockNew, err)
+
+      type (domain_type), intent(inout) :: domain
+      integer, intent(in) :: balanceSign             !< 1: repay debt; -1: place credit
+      real (kind=RKIND), intent(in) :: stockBefore   !< global balance before this interval (kg), for the log
+      real (kind=RKIND), intent(in) :: stockNew      !< global balance added this interval (kg), for the log
+      integer, intent(out) :: err
+
+      type (block_type), pointer :: block
+      type (mpas_pool_type), pointer :: meshPool, geometryPool, thermalPool, scratchPool
+      real (kind=RKIND), dimension(:), pointer :: stock, settledThickness, neighborSettledThickness, &
+                                                  oceanMeltRemovalPending, thickness, areaCell
+      integer, dimension(:), pointer :: cellMask, nEdgesOnCell
+      integer, dimension(:,:), pointer :: cellsOnCell
+      real (kind=RKIND), pointer :: config_ice_density
+      character (len=StrKIND), pointer :: config_ocean_melt_debt_redistribution
+      character (len=StrKIND) :: stockName, settledName
+      integer, pointer :: nCells, nCellsSolve
+      real (kind=RKIND), dimension(:), allocatable :: ownPay, remaining, iceAfter, pull, paidByNeighbors, &
+                                                      settleThickness, request, done
+      real (kind=RKIND), dimension(5) :: localSums, globalSums
+      real (kind=RKIND), dimension(2) :: localMax, globalMax
+      real (kind=RKIND) :: share, available, deficit, placed, rsign
+      character (len=StrKIND) :: message
+      integer :: i, j, iNeighbor, err_tmp
+
+      err = 0
+      localSums(:) = 0.0_RKIND
+      localMax(:) = 0.0_RKIND
+      rsign = real(balanceSign, RKIND)
+      call mpas_pool_get_config(liConfigs, 'config_ice_density', config_ice_density)
+      if (balanceSign > 0) then
+         stockName = 'oceanMeltDebt'
+         settledName = 'oceanMeltDebtRepaidThickness'
+      else
+         stockName = 'oceanAccretionCredit'
+         settledName = 'oceanAccretionCreditPlacedThickness'
+      endif
+
+      ! the removal and any settling before this changed the thickness on
+      ! owned cells, and the netting changed the balances
       call mpas_dmpar_field_halo_exch(domain, 'thickness')
-      call mpas_dmpar_field_halo_exch(domain, 'oceanMeltDebt')
+      call mpas_dmpar_field_halo_exch(domain, trim(stockName))
 
       block => domain % blocklist
       do while (associated(block))
@@ -1913,34 +2088,45 @@ module li_time_integration_fe_rk
          call mpas_pool_get_array(meshPool, 'nEdgesOnCell', nEdgesOnCell)
          call mpas_pool_get_array(geometryPool, 'thickness', thickness)
          call mpas_pool_get_array(geometryPool, 'cellMask', cellMask)
-         call mpas_pool_get_array(geometryPool, 'oceanMeltDebt', oceanMeltDebt)
-         call mpas_pool_get_array(geometryPool, 'oceanMeltDebtRepaidThickness', oceanMeltDebtRepaidThickness)
+         call mpas_pool_get_array(geometryPool, trim(stockName), stock)
+         call mpas_pool_get_array(geometryPool, trim(settledName), settledThickness)
          call mpas_pool_get_array(geometryPool, 'oceanMeltRemovalPending', oceanMeltRemovalPending)
+         if (balanceSign < 0) then
+            call mpas_pool_get_array(geometryPool, 'oceanAccretionCreditNeighborPlacedThickness', &
+                                     neighborSettledThickness)
+            neighborSettledThickness(:) = 0.0_RKIND
+         endif
 
          allocate(ownPay(nCells+1), remaining(nCells+1), iceAfter(nCells+1), pull(nCells+1), &
-                  paidByNeighbors(nCells+1), repayThickness(nCells+1))
+                  paidByNeighbors(nCells+1), settleThickness(nCells+1), request(nCells+1), done(nCells+1))
          ownPay(:) = 0.0_RKIND
          remaining(:) = 0.0_RKIND
          iceAfter(:) = 0.0_RKIND
          pull(:) = 0.0_RKIND
          paidByNeighbors(:) = 0.0_RKIND
-         repayThickness(:) = 0.0_RKIND
+         settleThickness(:) = 0.0_RKIND
 
-         ! the cell's own floating ice repays first; what remains is owed
-         ! (per unit area) and the floating ice left (mass) can repay neighbors
+         ! the cell's own floating ice settles first; what remains is held
+         ! (per unit area), and the floating ice left (mass) can settle
+         ! neighbors' balances.  Debt is limited by the ice; credit is not.
          do i = 1, nCells
             if (li_mask_is_floating_ice(cellMask(i))) then
                available = config_ice_density * max(thickness(i), 0.0_RKIND)
             else
                available = 0.0_RKIND
             endif
-            ownPay(i) = min(max(oceanMeltDebt(i), 0.0_RKIND), available)
-            remaining(i) = max(oceanMeltDebt(i), 0.0_RKIND) - ownPay(i)
-            iceAfter(i) = (available - ownPay(i)) * areaCell(i)
+            if (balanceSign > 0) then
+               ownPay(i) = min(max(stock(i), 0.0_RKIND), available)
+               iceAfter(i) = (available - ownPay(i)) * areaCell(i)
+            else
+               if (available > 0.0_RKIND) ownPay(i) = max(stock(i), 0.0_RKIND)
+               iceAfter(i) = available * areaCell(i)
+            endif
+            remaining(i) = max(stock(i), 0.0_RKIND) - ownPay(i)
          end do
 
-         ! each owned cell gives to and takes from its neighbors; the share
-         ! cell i asks of neighbor j is computed the same way on both sides
+         ! each owned cell settles for and is settled by its neighbors; the
+         ! share cell i asks of neighbor j is computed the same way on both sides
          do i = 1, nCellsSolve
             do iNeighbor = 1, nEdgesOnCell(i)
                j = cellsOnCell(iNeighbor, i)
@@ -1959,42 +2145,48 @@ module li_time_integration_fe_rk
          end do
 
          do i = 1, nCellsSolve
-            repayThickness(i) = (ownPay(i) * areaCell(i) + pull(i)) / (config_ice_density * areaCell(i))
+            settleThickness(i) = (ownPay(i) * areaCell(i) + pull(i)) / (config_ice_density * areaCell(i))
             if (remaining(i) > 0.0_RKIND) then
-               localSums(7) = localSums(7) + 1.0_RKIND
+               localSums(5) = localSums(5) + 1.0_RKIND
             endif
-            oceanMeltDebt(i) = remaining(i) - paidByNeighbors(i) / areaCell(i)
-            localSums(3) = localSums(3) + ownPay(i) * areaCell(i)
-            localSums(4) = localSums(4) + pull(i)
+            stock(i) = remaining(i) - paidByNeighbors(i) / areaCell(i)
+            localSums(1) = localSums(1) + ownPay(i) * areaCell(i)
+            localSums(2) = localSums(2) + pull(i)
             localMax(1) = max(localMax(1), pull(i))
             localMax(2) = max(localMax(2), pull(i) / (config_ice_density * areaCell(i)))
+            if (balanceSign < 0) then
+               neighborSettledThickness(i) = pull(i) / (config_ice_density * areaCell(i))
+            endif
          end do
 
+         ! remove debt from, or add credit to, the base of each column
+         request(:) = rsign * settleThickness(:)
          call li_advection_remove_basal_ice(meshPool, geometryPool, thermalPool, scratchPool, &
-                                            repayThickness, oceanMeltDebtRepaidThickness, err_tmp)
+                                            request, done, err_tmp)
          err = ior(err, err_tmp)
+         settledThickness(:) = rsign * done(:)
 
          do i = 1, nCellsSolve
-            ! any repayment the column could not give stays owed by the cell
-            deficit = repayThickness(i) - oceanMeltDebtRepaidThickness(i)
+            ! anything the column could not settle stays with the cell
+            deficit = settleThickness(i) - settledThickness(i)
             if (deficit > 0.0_RKIND) then
-               oceanMeltDebt(i) = oceanMeltDebt(i) + config_ice_density * deficit
-               localSums(6) = localSums(6) + config_ice_density * deficit * areaCell(i)
+               stock(i) = stock(i) + config_ice_density * deficit
+               localSums(4) = localSums(4) + config_ice_density * deficit * areaCell(i)
             endif
-            oceanMeltRemovalPending(i) = oceanMeltRemovalPending(i) &
-                                         + config_ice_density * oceanMeltDebtRepaidThickness(i)
+            placed = settledThickness(i)
+            oceanMeltRemovalPending(i) = oceanMeltRemovalPending(i) + rsign * config_ice_density * placed
          end do
 
-         deallocate(ownPay, remaining, iceAfter, pull, paidByNeighbors, repayThickness)
+         deallocate(ownPay, remaining, iceAfter, pull, paidByNeighbors, settleThickness, request, done)
 
          block => block % next
       end do
 
-      ! debt still owed can be spread over the floating ice of its basin
+      ! what is still held can be spread over the floating ice of its basin
       call mpas_pool_get_config(liConfigs, 'config_ocean_melt_debt_redistribution', &
                                 config_ocean_melt_debt_redistribution)
       if (trim(config_ocean_melt_debt_redistribution) == 'basin') then
-         call spread_ocean_melt_debt_over_basins(domain, err_tmp)
+         call spread_ocean_melt_balance_over_basins(domain, balanceSign, err_tmp)
          err = ior(err, err_tmp)
       elseif (trim(config_ocean_melt_debt_redistribution) /= 'neighbors') then
          call mpas_log_write("config_ocean_melt_debt_redistribution must be 'neighbors' or 'basin', not '" // &
@@ -2009,31 +2201,45 @@ module li_time_integration_fe_rk
          call mpas_pool_get_subpool(block % structs, 'geometry', geometryPool)
          call mpas_pool_get_dimension(meshPool, 'nCellsSolve', nCellsSolve)
          call mpas_pool_get_array(meshPool, 'areaCell', areaCell)
-         call mpas_pool_get_array(geometryPool, 'oceanMeltDebt', oceanMeltDebt)
+         call mpas_pool_get_array(geometryPool, trim(stockName), stock)
          do i = 1, nCellsSolve
-            localSums(5) = localSums(5) + areaCell(i) * oceanMeltDebt(i)
+            localSums(3) = localSums(3) + areaCell(i) * stock(i)
          end do
          block => block % next
       end do
 
-      call mpas_dmpar_sum_real_array(domain % dminfo, 7, localSums, globalSums)
+      call mpas_dmpar_sum_real_array(domain % dminfo, 5, localSums, globalSums)
       call mpas_dmpar_max_real_array(domain % dminfo, 2, localMax, globalMax)
-      write(message, '(a,es24.16,a,es24.16,a,es24.16,a,es24.16,a,es24.16)') &
-         'Ocean melt debt (kg): before ', globalSums(1), ', new ', globalSums(2), &
-         ', repaid by own cell ', globalSums(3), ', repaid by neighbors ', globalSums(4), &
-         ', carried ', globalSums(5)
-      call mpas_log_write(trim(message))
-      write(message, '(a,i0,a,es24.16,a,es24.16,a,es24.16)') &
-         'Ocean melt debt: cells needing neighbors ', nint(globalSums(7)), &
-         ', largest pull on a cell (kg) ', globalMax(1), ', as thickness (m) ', globalMax(2), &
-         ', columns short (kg) ', globalSums(6)
-      call mpas_log_write(trim(message))
+      if (balanceSign > 0) then
+         write(message, '(a,es24.16,a,es24.16,a,es24.16,a,es24.16,a,es24.16)') &
+            'Ocean melt debt (kg): before ', stockBefore, ', new ', stockNew, &
+            ', repaid by own cell ', globalSums(1), ', repaid by neighbors ', globalSums(2), &
+            ', carried ', globalSums(3)
+         call mpas_log_write(trim(message))
+         write(message, '(a,i0,a,es24.16,a,es24.16,a,es24.16)') &
+            'Ocean melt debt: cells needing neighbors ', nint(globalSums(5)), &
+            ', largest pull on a cell (kg) ', globalMax(1), ', as thickness (m) ', globalMax(2), &
+            ', columns short (kg) ', globalSums(4)
+         call mpas_log_write(trim(message))
+      else
+         write(message, '(a,es24.16,a,es24.16,a,es24.16,a,es24.16,a,es24.16)') &
+            'Ocean accretion credit (kg): before ', stockBefore, ', new ', stockNew, &
+            ', placed in own cell ', globalSums(1), ', placed in neighbors ', globalSums(2), &
+            ', carried ', globalSums(3)
+         call mpas_log_write(trim(message))
+         write(message, '(a,i0,a,es24.16,a,es24.16,a,es24.16)') &
+            'Ocean accretion credit: cells needing neighbors ', nint(globalSums(5)), &
+            ', largest placement on a cell (kg) ', globalMax(1), ', as thickness (m) ', globalMax(2), &
+            ', columns without ice (kg) ', globalSums(4)
+         call mpas_log_write(trim(message))
+      endif
 
    contains
 
-      ! the ice mass cell iOwe asks of its neighbor jGive: its remaining debt
-      ! shared over its neighbors in proportion to their floating ice after
-      ! their own repayment, at most jGive's ice over its number of neighbors
+      ! the ice mass cell iOwe asks of its neighbor jGive: its remaining
+      ! balance shared over its neighbors in proportion to their floating ice
+      ! after their own settling; for debt, at most jGive's ice over its
+      ! number of neighbors
       real (kind=RKIND) function neighbor_share(iOwe, jGive)
          integer, intent(in) :: iOwe, jGive
          real (kind=RKIND) :: total
@@ -2047,63 +2253,79 @@ module li_time_integration_fe_rk
             total = total + iceAfter(k)
          end do
          if (total <= 0.0_RKIND) return
-         neighbor_share = min(remaining(iOwe) * areaCell(iOwe) * iceAfter(jGive) / total, &
-                              iceAfter(jGive) / real(nEdgesOnCell(jGive), RKIND))
+         neighbor_share = remaining(iOwe) * areaCell(iOwe) * iceAfter(jGive) / total
+         if (balanceSign > 0) then
+            neighbor_share = min(neighbor_share, iceAfter(jGive) / real(nEdgesOnCell(jGive), RKIND))
+         endif
       end function neighbor_share
 
-   end subroutine repay_ocean_melt_debt
+   end subroutine settle_ocean_melt_balance
 
 
 !-----------------------------------------------------------------------
-!  routine spread_ocean_melt_debt_over_basins
+!  routine spread_ocean_melt_balance_over_basins
 !
-!> \brief   Spreads ocean-melt debt over the floating ice of each basin
+!> \brief   Spreads ocean-melt debt or accretion credit over each basin's floating ice
 !> \details
-!>  After each cell's own floating ice and its neighbors' have repaid what
-!>  they can, the debt still owed in each basin (labeled by the cell field
-!>  named in oceanMeltDebtBasinField) is repaid from the floating ice of
-!>  the whole basin in the same time step.  Each floating cell gives the
-!>  same fraction of its ice, the basin's debt over its floating ice, but
-!>  never more than all of it, and each owing cell's debt is cut by the
-!>  same fraction, the basin's floating ice over its debt, but never more
-!>  than all of it.  A basin with debt and no floating ice keeps its debt,
-!>  which is logged as unrepayable and tried again in the next coupling
-!>  interval.  Basins are numbered from 1; 0 means no basin.  A cell with
-!>  no basin that holds floating ice or debt the neighbors could not repay
-!>  stops the run with a message naming the cell.  The
-!>  repaid ice is removed from the base of each column, recorded in
-!>  oceanMeltDebtBasinRepaidThickness and oceanMeltDebtRepaidThickness, and
-!>  added to the applied basal mass balance with the rest of the interval's
-!>  removal.  Because the basin sums are global, results depend on the
-!>  decomposition at round-off.
+!>  After each cell's own floating ice and its neighbors' have settled what
+!>  they can, the debt (balanceSign = 1) or credit (balanceSign = -1) still held in each
+!>  basin (labeled by the cell field named in oceanMeltDebtBasinField) is
+!>  settled with the floating ice of the whole basin in the same time step.
+!>  Each floating cell gives (debt) or takes (credit) the same fraction of
+!>  its ice, the basin's balance over its floating ice, but for debt never
+!>  more than all of it, and each holding cell's balance is cut by the same
+!>  fraction, the basin's floating ice over its balance, but never more than
+!>  all of it (all of a credit).  A basin with a balance and no floating ice
+!>  keeps it, which is logged and tried again in the next coupling interval.
+!>  Basins are numbered from 1; 0 means no basin.  A cell with no basin that
+!>  holds floating ice or a balance the neighbors could not settle stops the
+!>  run with a message naming the cell.  The ice is removed from or added to
+!>  the base of each column, recorded in oceanMeltDebtBasinRepaidThickness
+!>  and oceanMeltDebtRepaidThickness (debt) or
+!>  oceanAccretionCreditBasinPlacedThickness and
+!>  oceanAccretionCreditPlacedThickness (credit), and counted in the applied
+!>  basal mass balance with the rest of the interval's removal.  Because the
+!>  basin sums are global, results depend on the decomposition at round-off.
 !-----------------------------------------------------------------------
-   subroutine spread_ocean_melt_debt_over_basins(domain, err)
+   subroutine spread_ocean_melt_balance_over_basins(domain, balanceSign, err)
 
       type (domain_type), intent(inout) :: domain
+      integer, intent(in) :: balanceSign  !< 1: repay debt; -1: place credit
       integer, intent(out) :: err
 
       type (block_type), pointer :: block
       type (mpas_pool_type), pointer :: meshPool, geometryPool, thermalPool, scratchPool
-      real (kind=RKIND), dimension(:), pointer :: oceanMeltDebt, oceanMeltDebtRepaidThickness, &
-                                                  oceanMeltDebtBasinRepaidThickness, &
+      real (kind=RKIND), dimension(:), pointer :: stock, settledThickness, basinSettledThickness, &
                                                   oceanMeltRemovalPending, thickness, areaCell
       integer, dimension(:), pointer :: cellMask, basinId, indexToCellID
       real (kind=RKIND), pointer :: config_ice_density
+      character (len=StrKIND) :: stockName, settledName, basinSettledName
       integer, pointer :: nCells, nCellsSolve
       real (kind=RKIND), dimension(:), allocatable :: localOwed, localIce, globalOwed, globalIce, &
-                                                      giveFraction, clearFraction, repayThickness
+                                                      giveFraction, clearFraction, settleThickness, &
+                                                      request, done
       real (kind=RKIND), dimension(2) :: localSums, globalSums
-      real (kind=RKIND) :: owedTotal, iceTotal, unrepayable, deficit
+      real (kind=RKIND) :: owedTotal, iceTotal, unrepayable, deficit, rsign
       character (len=StrKIND) :: message
       integer :: i, iBasin, nBasins, localMaxId, localBadCell, globalBadCell, localBadCount, &
                  globalBadCount, emptyBasins, err_tmp
 
       err = 0
       localSums(:) = 0.0_RKIND
+      rsign = real(balanceSign, RKIND)
       call mpas_pool_get_config(liConfigs, 'config_ice_density', config_ice_density)
+      if (balanceSign > 0) then
+         stockName = 'oceanMeltDebt'
+         settledName = 'oceanMeltDebtRepaidThickness'
+         basinSettledName = 'oceanMeltDebtBasinRepaidThickness'
+      else
+         stockName = 'oceanAccretionCredit'
+         settledName = 'oceanAccretionCreditPlacedThickness'
+         basinSettledName = 'oceanAccretionCreditBasinPlacedThickness'
+      endif
 
       ! the basins are numbered from 1 up to the largest label; a cell with
-      ! no basin (0) is an error only if it holds floating ice or debt
+      ! no basin (0) is an error only if it holds floating ice or a balance
       localMaxId = 0
       localBadCell = huge(localBadCell)
       localBadCount = 0
@@ -2114,12 +2336,12 @@ module li_time_integration_fe_rk
          call mpas_pool_get_dimension(meshPool, 'nCellsSolve', nCellsSolve)
          call mpas_pool_get_array(meshPool, 'indexToCellID', indexToCellID)
          call mpas_pool_get_array(geometryPool, 'cellMask', cellMask)
-         call mpas_pool_get_array(geometryPool, 'oceanMeltDebt', oceanMeltDebt)
+         call mpas_pool_get_array(geometryPool, trim(stockName), stock)
          call mpas_pool_get_array(geometryPool, oceanMeltDebtBasinField, basinId)
          do i = 1, nCellsSolve
             localMaxId = max(localMaxId, basinId(i))
             if ((basinId(i) < 1) .and. (li_mask_is_floating_ice(cellMask(i)) &
-                                        .or. (oceanMeltDebt(i) > 0.0_RKIND))) then
+                                        .or. (stock(i) > 0.0_RKIND))) then
                localBadCount = localBadCount + 1
                localBadCell = min(localBadCell, indexToCellID(i))
             endif
@@ -2130,12 +2352,21 @@ module li_time_integration_fe_rk
       call mpas_dmpar_sum_int(domain % dminfo, localBadCount, globalBadCount)
       call mpas_dmpar_min_int(domain % dminfo, localBadCell, globalBadCell)
       if (globalBadCount > 0) then
-         call mpas_log_write(trim(oceanMeltDebtBasinField) // ' is not a basin (less than 1) on $i cells ' // &
-                             'that hold floating ice or ocean-melt debt their neighbors could not repay, ' // &
-                             'the first being cell $i.  Every such cell needs a basin if ' // &
-                             "config_ocean_melt_debt_redistribution is 'basin'.", &
-                             MPAS_LOG_ERR, intArgs=(/globalBadCount, globalBadCell/))
-         call mpas_log_write('A cell with no basin holds floating ice or ocean-melt debt.', MPAS_LOG_CRIT)
+         if (balanceSign > 0) then
+            call mpas_log_write(trim(oceanMeltDebtBasinField) // ' is not a basin (less than 1) on $i cells ' // &
+                                'that hold floating ice or ocean-melt debt their neighbors could not repay, ' // &
+                                'the first being cell $i.  Every such cell needs a basin if ' // &
+                                "config_ocean_melt_debt_redistribution is 'basin'.", &
+                                MPAS_LOG_ERR, intArgs=(/globalBadCount, globalBadCell/))
+            call mpas_log_write('A cell with no basin holds floating ice or ocean-melt debt.', MPAS_LOG_CRIT)
+         else
+            call mpas_log_write(trim(oceanMeltDebtBasinField) // ' is not a basin (less than 1) on $i cells ' // &
+                                'that hold floating ice or accretion credit their neighbors could not take, ' // &
+                                'the first being cell $i.  Every such cell needs a basin if ' // &
+                                "config_ocean_melt_debt_redistribution is 'basin'.", &
+                                MPAS_LOG_ERR, intArgs=(/globalBadCount, globalBadCell/))
+            call mpas_log_write('A cell with no basin holds floating ice or accretion credit.', MPAS_LOG_CRIT)
+         endif
          err = 1
          return
       endif
@@ -2146,7 +2377,7 @@ module li_time_integration_fe_rk
       localOwed(:) = 0.0_RKIND
       localIce(:) = 0.0_RKIND
 
-      ! each basin's debt still owed and floating ice, as masses
+      ! each basin's balance still held and floating ice, as masses
       block => domain % blocklist
       do while (associated(block))
          call mpas_pool_get_subpool(block % structs, 'mesh', meshPool)
@@ -2155,12 +2386,12 @@ module li_time_integration_fe_rk
          call mpas_pool_get_array(meshPool, 'areaCell', areaCell)
          call mpas_pool_get_array(geometryPool, 'thickness', thickness)
          call mpas_pool_get_array(geometryPool, 'cellMask', cellMask)
-         call mpas_pool_get_array(geometryPool, 'oceanMeltDebt', oceanMeltDebt)
+         call mpas_pool_get_array(geometryPool, trim(stockName), stock)
          call mpas_pool_get_array(geometryPool, oceanMeltDebtBasinField, basinId)
          do i = 1, nCellsSolve
             iBasin = basinId(i)
             if (iBasin < 1) cycle
-            localOwed(iBasin) = localOwed(iBasin) + areaCell(i) * max(oceanMeltDebt(i), 0.0_RKIND)
+            localOwed(iBasin) = localOwed(iBasin) + areaCell(i) * max(stock(i), 0.0_RKIND)
             if (li_mask_is_floating_ice(cellMask(i))) then
                localIce(iBasin) = localIce(iBasin) &
                                   + areaCell(i) * config_ice_density * max(thickness(i), 0.0_RKIND)
@@ -2171,8 +2402,8 @@ module li_time_integration_fe_rk
       call mpas_dmpar_sum_real_array(domain % dminfo, nBasins, localOwed, globalOwed)
       call mpas_dmpar_sum_real_array(domain % dminfo, nBasins, localIce, globalIce)
 
-      ! the fraction of its ice each floating cell gives, and the fraction
-      ! of its debt each owing cell is cleared of
+      ! the fraction of its ice each floating cell gives or takes, and the
+      ! fraction of its balance each holding cell is cleared of
       owedTotal = 0.0_RKIND
       iceTotal = 0.0_RKIND
       unrepayable = 0.0_RKIND
@@ -2181,8 +2412,13 @@ module li_time_integration_fe_rk
          owedTotal = owedTotal + globalOwed(iBasin)
          iceTotal = iceTotal + globalIce(iBasin)
          if ((globalOwed(iBasin) > 0.0_RKIND) .and. (globalIce(iBasin) > 0.0_RKIND)) then
-            giveFraction(iBasin) = min(globalOwed(iBasin) / globalIce(iBasin), 1.0_RKIND)
-            clearFraction(iBasin) = min(globalIce(iBasin) / globalOwed(iBasin), 1.0_RKIND)
+            if (balanceSign > 0) then
+               giveFraction(iBasin) = min(globalOwed(iBasin) / globalIce(iBasin), 1.0_RKIND)
+               clearFraction(iBasin) = min(globalIce(iBasin) / globalOwed(iBasin), 1.0_RKIND)
+            else
+               giveFraction(iBasin) = globalOwed(iBasin) / globalIce(iBasin)
+               clearFraction(iBasin) = 1.0_RKIND
+            endif
          else
             giveFraction(iBasin) = 0.0_RKIND
             clearFraction(iBasin) = 0.0_RKIND
@@ -2204,63 +2440,71 @@ module li_time_integration_fe_rk
          call mpas_pool_get_array(meshPool, 'areaCell', areaCell)
          call mpas_pool_get_array(geometryPool, 'thickness', thickness)
          call mpas_pool_get_array(geometryPool, 'cellMask', cellMask)
-         call mpas_pool_get_array(geometryPool, 'oceanMeltDebt', oceanMeltDebt)
-         call mpas_pool_get_array(geometryPool, 'oceanMeltDebtRepaidThickness', oceanMeltDebtRepaidThickness)
-         call mpas_pool_get_array(geometryPool, 'oceanMeltDebtBasinRepaidThickness', &
-                                  oceanMeltDebtBasinRepaidThickness)
+         call mpas_pool_get_array(geometryPool, trim(stockName), stock)
+         call mpas_pool_get_array(geometryPool, trim(settledName), settledThickness)
+         call mpas_pool_get_array(geometryPool, trim(basinSettledName), basinSettledThickness)
          call mpas_pool_get_array(geometryPool, 'oceanMeltRemovalPending', oceanMeltRemovalPending)
          call mpas_pool_get_array(geometryPool, oceanMeltDebtBasinField, basinId)
 
-         oceanMeltDebtBasinRepaidThickness(:) = 0.0_RKIND
+         basinSettledThickness(:) = 0.0_RKIND
 
          ! nothing to spread: leave the columns untouched
          if ((owedTotal - unrepayable) > 0.0_RKIND) then
-            allocate(repayThickness(nCells+1))
-            repayThickness(:) = 0.0_RKIND
+            allocate(settleThickness(nCells+1), request(nCells+1), done(nCells+1))
+            settleThickness(:) = 0.0_RKIND
             do i = 1, nCellsSolve
                if ((basinId(i) >= 1) .and. li_mask_is_floating_ice(cellMask(i))) then
-                  repayThickness(i) = giveFraction(basinId(i)) * max(thickness(i), 0.0_RKIND)
+                  settleThickness(i) = giveFraction(basinId(i)) * max(thickness(i), 0.0_RKIND)
                endif
             end do
 
+            request(:) = rsign * settleThickness(:)
             call li_advection_remove_basal_ice(meshPool, geometryPool, thermalPool, scratchPool, &
-                                               repayThickness, oceanMeltDebtBasinRepaidThickness, err_tmp)
+                                               request, done, err_tmp)
             err = ior(err, err_tmp)
+            basinSettledThickness(:) = rsign * done(:)
 
             do i = 1, nCellsSolve
-               if ((basinId(i) >= 1) .and. (oceanMeltDebt(i) > 0.0_RKIND)) then
-                  oceanMeltDebt(i) = oceanMeltDebt(i) * (1.0_RKIND - clearFraction(basinId(i)))
+               if ((basinId(i) >= 1) .and. (stock(i) > 0.0_RKIND)) then
+                  stock(i) = stock(i) * (1.0_RKIND - clearFraction(basinId(i)))
                endif
-               ! any repayment the column could not give stays owed by the cell
-               deficit = repayThickness(i) - oceanMeltDebtBasinRepaidThickness(i)
+               ! anything the column could not settle stays with the cell
+               deficit = settleThickness(i) - basinSettledThickness(i)
                if (deficit > 0.0_RKIND) then
-                  oceanMeltDebt(i) = oceanMeltDebt(i) + config_ice_density * deficit
+                  stock(i) = stock(i) + config_ice_density * deficit
                   localSums(2) = localSums(2) + config_ice_density * deficit * areaCell(i)
                endif
-               oceanMeltDebtRepaidThickness(i) = oceanMeltDebtRepaidThickness(i) &
-                                                 + oceanMeltDebtBasinRepaidThickness(i)
+               settledThickness(i) = settledThickness(i) + basinSettledThickness(i)
                oceanMeltRemovalPending(i) = oceanMeltRemovalPending(i) &
-                                            + config_ice_density * oceanMeltDebtBasinRepaidThickness(i)
+                                            + rsign * config_ice_density * basinSettledThickness(i)
                localSums(1) = localSums(1) &
-                              + areaCell(i) * config_ice_density * oceanMeltDebtBasinRepaidThickness(i)
+                              + areaCell(i) * config_ice_density * basinSettledThickness(i)
             end do
-            deallocate(repayThickness)
+            deallocate(settleThickness, request, done)
          endif
 
          block => block % next
       end do
 
       call mpas_dmpar_sum_real_array(domain % dminfo, 2, localSums, globalSums)
-      write(message, '(a,es24.16,a,es24.16,a,es24.16,a,es24.16,a,es24.16,a,i0)') &
-         'Ocean melt debt by basin (kg): owed after neighbors ', owedTotal, &
-         ', floating ice ', iceTotal, ', repaid by basin ', globalSums(1), &
-         ', columns short ', globalSums(2), ', unrepayable ', unrepayable, &
-         ', basins with debt and no floating ice ', emptyBasins
+      if (balanceSign > 0) then
+         write(message, '(a,es24.16,a,es24.16,a,es24.16,a,es24.16,a,es24.16,a,i0)') &
+            'Ocean melt debt by basin (kg): owed after neighbors ', owedTotal, &
+            ', floating ice ', iceTotal, ', repaid by basin ', globalSums(1), &
+            ', columns short ', globalSums(2), ', unrepayable ', unrepayable, &
+            ', basins with debt and no floating ice ', emptyBasins
+      else
+         write(message, '(a,es24.16,a,es24.16,a,es24.16,a,es24.16,a,es24.16,a,i0)') &
+            'Ocean accretion credit by basin (kg): held after neighbors ', owedTotal, &
+            ', floating ice ', iceTotal, ', placed by basin ', globalSums(1), &
+            ', columns without ice ', globalSums(2), ', unplaceable ', unrepayable, &
+            ', basins with credit and no floating ice ', emptyBasins
+      endif
       call mpas_log_write(trim(message))
 
       deallocate(localOwed, localIce, globalOwed, globalIce, giveFraction, clearFraction)
 
-   end subroutine spread_ocean_melt_debt_over_basins
+   end subroutine spread_ocean_melt_balance_over_basins
 
 
 end module li_time_integration_fe_rk
