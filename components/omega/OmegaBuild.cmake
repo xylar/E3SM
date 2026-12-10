@@ -180,6 +180,11 @@ macro(read_cime_config)
     option(compile_threaded "" ON)
   endif()
 
+  # Omega always builds with Kokkos, but the case created above has no
+  # Kokkos component. Some machine macros (e.g. pm-gpu with nvidiagpu) only
+  # set KOKKOS_OPTIONS, and leave out their OpenACC flags, for a Kokkos case.
+  set(USE_KOKKOS TRUE)
+
   set(SRCROOT "${E3SM_ROOT}")
 
   # project() has not run yet, so CMAKE_SYSTEM_PROCESSOR is normally empty,
@@ -422,6 +427,14 @@ macro(init_standalone_build)
       set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -ccbin ${CMAKE_CUDA_HOST_COMPILER}")
     endif()
 
+    # nvcc_wrapper falls back on g++ as its host compiler for any command
+    # without -ccbin, such as Kokkos's linker-flag checks, which clear
+    # CMAKE_CXX_FLAGS. Make the fallback the host compiler, both here and in
+    # the build environment, so that the host compiler's flags work there.
+    set(ENV{NVCC_WRAPPER_DEFAULT_COMPILER} ${CMAKE_CUDA_HOST_COMPILER})
+    file(APPEND ${_EnvScript}
+         "export NVCC_WRAPPER_DEFAULT_COMPILER=${CMAKE_CUDA_HOST_COMPILER}\n\n")
+
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-deprecated-gpu-targets")
 
     message(STATUS "CMAKE_CUDA_HOST_COMPILER = ${CMAKE_CUDA_HOST_COMPILER}")
@@ -500,9 +513,12 @@ macro(init_standalone_build)
 
   if(KOKKOS_OPTIONS)
 
+    # Take only the Kokkos options. Some machines also pass flags here, such
+    # as -DCMAKE_CXX_FLAGS=-noacc on pm-gpu with nvidiagpu, which their macros
+    # already add to Omega's flags and which option() would overwrite.
     string(REPLACE " " ";" opts ${KOKKOS_OPTIONS})
     foreach(opt ${opts})
-      string(REGEX MATCH "-D[ \t]*([A-Za-z_][A-Za-z0-9_]*)=(.*)" KOPT ${opt})
+      string(REGEX MATCH "-D[ \t]*(Kokkos_[A-Za-z0-9_]*)=(.*)" KOPT ${opt})
       set(KOPT_VAR "${CMAKE_MATCH_1}")
       set(KOPT_VAL "${CMAKE_MATCH_2}")
 
