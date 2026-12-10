@@ -291,13 +291,10 @@ template <class F, int Rank> class LinearIdxWrapper : private F {
    }
 
  private:
-// SYCL doesn't allow 0-length arrays so add one extra element even though
-// it is not needed
-#ifdef KOKKOS_ENABLE_SYCL
-   int Strides[Rank];
-#else
-   int Strides[Rank - 1];
-#endif
+   // Rank 1 needs no strides, but zero-length arrays are not standard C++:
+   // SYCL rejects them and nvc++ corrupts the stack around them, so keep one
+   // unused element
+   int Strides[Rank > 1 ? Rank - 1 : 1];
 };
 
 // Deduction guides for deducing Rank
