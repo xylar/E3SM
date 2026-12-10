@@ -96,12 +96,28 @@ macro(read_cime_config)
   endif()
 
   run_bash_command("cd ${CASEROOT} && ./case.setup" CASESETUP_OUTPUT)
-  run_bash_command("source ${CASEROOT}/.env_mach_specific.sh && env" ENV_OUTPUT)
+  # Besides the environment that the case's .env_mach_specific.sh leaves, list
+  # the variables that it unsets (e.g., by unloading a module), since these
+  # must be removed from CMake's environment too. Otherwise, on pm-cpu with
+  # nvidia, CRAY_ACCEL_TARGET from the login environment survives and the
+  # Cray compiler wrappers link the CUDA GPU transport layer.
+  run_bash_command(
+    "before=$(compgen -e) && \
+     source ${CASEROOT}/.env_mach_specific.sh > /dev/null && \
+     for var in $before; do \
+       if [ -z \"\${!var+x}\" ]; then echo \"OMEGA_UNSET_ENV $var\"; fi; \
+     done && \
+     env" ENV_OUTPUT)
 
   string(REPLACE "\n" ";" lines ${ENV_OUTPUT})
 
   # set env. variables
   foreach(line ${lines})
+    if(line MATCHES "^OMEGA_UNSET_ENV ([A-Za-z_][A-Za-z0-9_]*)$")
+      unset(ENV{${CMAKE_MATCH_1}})
+      continue()
+    endif()
+
     string(REGEX MATCH "([A-Za-z_][A-Za-z0-9_]*)=(.*)" ENV_LINE ${line})
     set(ENV_VAR "${CMAKE_MATCH_1}")
     set(ENV_VAL "${CMAKE_MATCH_2}")
