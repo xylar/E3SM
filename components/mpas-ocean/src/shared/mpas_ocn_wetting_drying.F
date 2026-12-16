@@ -221,7 +221,7 @@ contains
       do iCell = 1, nCellsAll
          hCrit = config_drying_min_cell_height * &
                  (maxLevelCell(iCell) - minLevelCell(iCell) + 1)
-         pressureHead(iCell) = min(gravity * config_land_ice_rho_ocean * &
+         pressureHead(iCell) = min(gravity * rho_sw_floatation * &
                                    (bottomDepth(iCell) - hCrit + &
                                     config_land_ice_overburden_height), &
                                    landIcePressure(iCell)) / (rho_sw * gravity)
