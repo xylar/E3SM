@@ -9,6 +9,8 @@
 #include "MathUtils.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <limits>
 #include <string>
 
@@ -1661,7 +1663,7 @@ void testDDPartialSums() {
    // double-precision sum would lose. Big is small enough that each value
    // keeps its offset 0.1 * I, to within the spacing of doubles near Big.
    const I4 NVals = 1000;
-   const R8 Big   = std::ldexp(1.0, 50);
+   const R8 Big   = 0x1p50;
    HostArray1DR8 ValsH("DDVals", NVals);
    for (I4 I = 0; I < NVals; ++I)
       ValsH(I) = (I % 2 == 0 ? Big : -Big) + 0.1 * I;
@@ -1718,13 +1720,73 @@ void testDDPartialSums() {
    // summing only the high parts would lose. BigHi is large enough that a
    // residual of 1 is below its rounding, as in a double-double sum. The
    // second field is a plain sum of 1, 2, ..., NTasks.
-   const R8 BigHi = std::ldexp(1.0, 60);
+   const R8 BigHi = 0x1p60;
    std::vector<complex<double>> Partials(2);
    const bool Paired = MyTask < 2 * (NTasks / 2);
    Partials[0] = Paired ? complex<double>(MyTask % 2 == 0 ? BigHi : -BigHi, 1.0)
                         : complex<double>(1.0, 0.0);
    Partials[1] = complex<double>(MyTask + 1.0, 0.0);
    std::vector<R8> Global = globalSumDD(Partials, Comm);
+
+   // DIAGNOSTICS (temporary): what each task contributes, and the same
+   // combination done step by step on the host
+   {
+      auto Bits = [](R8 X) {
+         unsigned long long U;
+         std::memcpy(&U, &X, sizeof(U));
+         return U;
+      };
+      std::printf("DDDIAG task %d: BigHi=%.17g (0x%016llx) Partial0=(%.17g, "
+                  "%.17g) Partial1=(%.17g, %.17g) Global=(%.17g, %.17g)\n",
+                  MyTask, BigHi, Bits(BigHi), real(Partials[0]),
+                  imag(Partials[0]), real(Partials[1]), imag(Partials[1]),
+                  Global[0], Global[1]);
+      std::fflush(stdout);
+
+      std::vector<complex<double>> All(2 * NTasks);
+      MPI_Allgather(Partials.data(), 2, MPI_C_DOUBLE_COMPLEX, All.data(), 2,
+                    MPI_C_DOUBLE_COMPLEX, Comm);
+      if (MyTask == 0) {
+         // Sequential host combine with sumDD, as the MPI op would
+         complex<double> Acc = All[0];
+         for (int T = 1; T < NTasks; ++T) {
+            int Len = 1;
+            sumDD(&All[2 * T], &Acc, &Len, nullptr);
+            std::printf("DDDIAG seq after task %d: (%.17g, %.17g)\n", T,
+                        real(Acc), imag(Acc));
+         }
+         // Pairwise combine (recursive-doubling order)
+         std::vector<complex<double>> Lvl(NTasks);
+         for (int T = 0; T < NTasks; ++T)
+            Lvl[T] = All[2 * T];
+         for (int Stride = 1; Stride < NTasks; Stride *= 2) {
+            for (int T = 0; T + Stride < NTasks; T += 2 * Stride) {
+               int Len            = 1;
+               complex<double> In = Lvl[T + Stride];
+               sumDD(&In, &Lvl[T], &Len, nullptr);
+               std::printf("DDDIAG pair stride %d task %d: (%.17g, %.17g)\n",
+                           Stride, T, real(Lvl[T]), imag(Lvl[T]));
+            }
+         }
+         // The single step that cancels the big parts
+         R8 Hi = BigHi, Lo = 1.0;
+         sumDDPair(Hi, Lo, -BigHi, 1.0);
+         std::printf("DDDIAG sumDDPair(BigHi,1 + -BigHi,1) = (%.17g, %.17g)\n",
+                     Hi, Lo);
+         std::fflush(stdout);
+      }
+      // Global sum of the first field alone, and with MPI_SUM on the parts
+      std::vector<complex<double>> One(1, Partials[0]);
+      std::vector<R8> GlobalOne = globalSumDD(One, Comm);
+      R8 LocHi = real(Partials[0]), SumHi = 0.0;
+      MPI_Allreduce(&LocHi, &SumHi, 1, MPI_DOUBLE, MPI_SUM, Comm);
+      if (MyTask == 0) {
+         std::printf("DDDIAG globalSumDD(field 0 only) = %.17g; MPI_SUM of "
+                     "highs = %.17g\n",
+                     GlobalOne[0], SumHi);
+         std::fflush(stdout);
+      }
+   }
 
    const R8 Expected0 = NTasks;
    const R8 Expected1 = 0.5 * NTasks * (NTasks + 1);
