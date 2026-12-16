@@ -19,9 +19,8 @@ on:
       - '.github/workflows/omega-ctest-workflow.yml'
 
   pull_request:
-    # Defaults plus ready_for_review, so drafts are tested once marked ready
+    # DIAGNOSTIC: any base branch, for a test PR on a fork
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [develop]
     paths:
       - 'components/omega/**'
       - '!components/omega/doc/**'
@@ -46,8 +45,7 @@ jobs:
   # cache, saved before any build so failing tests don't prevent it
   cache-meshes:
     if: ${{ !github.event.pull_request.draft &&
-            (github.repository == 'E3SM-Project/E3SM' ||
-             github.repository == 'E3SM-Project/Omega') }}
+            (github.repository == 'xylar/E3SM') }}
     name: meshes
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -83,9 +81,8 @@ jobs:
     # Skipped if the meshes job fails, so a struggling server isn't hit by every job
     needs: cache-meshes
     if: ${{ !github.event.pull_request.draft &&
-            (github.repository == 'E3SM-Project/E3SM' ||
-             github.repository == 'E3SM-Project/Omega') }}
-    name: ${{ matrix.env }}, ${{ matrix.build_type }}
+            (github.repository == 'xylar/E3SM') }}
+    name: ${{ matrix.env }}, ${{ matrix.build_type }}, ${{ matrix.cxxfp }}
     # x86_64 only: on aarch64 the standalone build picks up x86's -mcmodel=medium from the
     # CIME macros and fails to configure (E3SM-Project/Omega#610).
     runs-on: ubuntu-latest
@@ -93,8 +90,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [gnu13-openmpi4, intel2024-openmpi4]
-        build_type: [Release, Debug]
+        env: [intel2024-openmpi4]
+        build_type: [Debug]
+        # DIAGNOSTIC: Intel C++ floating-point flags to try
+        cxxfp:
+          - '-fp-model=consistent -fimf-use-svml=true'
+          - '-fp-model precise'
+          - '-fp-model=consistent'
+          - '-fp-model precise -fimf-use-svml=true'
     env:
       IMAGE: ghcr.io/e3sm-project/e3sm-image:${{ matrix.env }}
     steps:
@@ -136,6 +139,15 @@ jobs:
       - name: Download meshes
         run: components/omega/ci/get-meshes.sh omega-meshes
 
+      # DIAGNOSTIC: swap the Intel C++ floating-point flags
+      - name: Set Intel C++ fp flags
+        env:
+          CXXFP: ${{ matrix.cxxfp }}
+        run: |
+          f=cime_config/machines/cmake_macros/intel.cmake
+          sed -i "/CMAKE_CXX_FLAGS/ s/-fp-model=consistent -fimf-use-svml=true/$CXXFP/" "$f"
+          grep -n CXX_FLAGS "$f"
+
       # The published images are public; no login needed
       - name: Pull the image
         run: docker pull "$IMAGE"
@@ -150,6 +162,7 @@ jobs:
           rc=0
           docker run --rm --shm-size=1g \
             -e OMEGA_BUILD_TYPE=${{ matrix.build_type }} \
+            -e CTEST_ARGS="--timeout 900 -V -R REDUCTIONS_TEST" \
             -v "$PWD:/projects/e3sm/work/Omega" \
             -v "$PWD/omega-meshes:/projects/e3sm/data/omega-meshes:ro" \
             -v "$PWD/omega-build:/home/e3sm/omega-build" \
