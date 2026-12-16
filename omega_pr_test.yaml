@@ -1,0 +1,35 @@
+schema_version: 1
+requester: xylar
+pull_request: 773
+pr_head: d6b9fdf0f6746547a003f3982ebceafb082726d6
+base_branch: develop
+base_head: 404e9badd29eb5b382306a06a37fd561b1ae56cc
+test_commit: 6fffdb7649649788165b968ef9524bddb0b2f109
+baseline:
+  commit: 404e9badd29eb5b382306a06a37fd561b1ae56cc
+  source: develop
+  reason: "#737 has merged into develop since the commit Polaris pins, so comparing
+    with develop separates this PR's changes from it (#737's Testing comments, such
+    as https://github.com/E3SM-Project/Omega/pull/737#issuecomment-7739952561, showed
+    no omega_pr differences against the pinned commit)"
+  polaris_commit: 181acf047d00effec2ad49a45d6ef529ccb88c4a
+polaris_commit: 181acf047d00effec2ad49a45d6ef529ccb88c4a
+extra_merges: []
+rows:
+- machine: aurora
+  compiler: intel
+  mpi: mpich
+  template: aurora, intel, mpich
+- machine: aurora
+  compiler: intelgpu
+  mpi: mpich
+  template: aurora, intelgpu, mpich
+- machine: frontier
+  compiler: craygnu
+  mpi: mpich
+  template: frontier, craygnu, mpich
+- machine: frontier
+  compiler: craygnu-mphipcc
+  mpi: mpich
+  template: frontier, craygnu-mphipcc, mpich
+notes:
