@@ -167,6 +167,7 @@ design/KPPMix
 design/VertAdv
 design/VertCoord
 design/VerticalMixingCoeff
+design/WettingDrying
 
 design/Template
 ```
