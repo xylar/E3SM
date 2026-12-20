@@ -140,6 +140,7 @@ design/FillValues
 design/Frazil
 design/Halo
 design/HorzMeshClass
+design/IceShelfCavities
 design/Logging
 design/MachEnv
 design/Metadata
