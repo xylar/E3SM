@@ -327,7 +327,7 @@ void Eos::computeSpecVolAndDerivs(const Array2DReal &ConservTemp,
                                   const Array2DReal &AbsSalinity,
                                   const Array2DReal &Pressure) {
 
-#ifdef OMEGA_TARGET_DEVICE
+#if 0 // experiment: the single combined kernel on every build
    // On GPUs, the single kernel below that computes the specific volume and
    // its derivatives together runs about twice as long as the plain specific
    // volume kernel and a derivatives-only kernel together (Frontier, TEOS-10),
