@@ -1426,6 +1426,10 @@
 					description="If true, use take into account the ssh gradient across previously flux-limited edges in the wetting and drying algorithm"
 					possible_values=".true. or .false."
 		/>
+		<nml_option name="config_drying_outflow_uses_actual_thickness" type="logical" default_value=".false." units="unitless"
+					description="If true, the limit on drying compares the water that is in a cell with the minimum thickness and the ramp to decide whether water may flow out of it, for the column and for each layer.  If false, the thickness equivalent of land-ice pressure beyond flotation is subtracted first, so water in a cell under grounded ice well beyond flotation can't flow out.  The limit on flow into such a cell, which requires enough head to lift the ice, is the same either way.  Has no effect with config_use_ssh_gradient_wetting_drying, which has no such limit on inflow."
+					possible_values=".true. or .false."
+		/>
 		<nml_option name="config_thin_film_cap_inflow_thickness" type="logical" default_value=".false." units="unitless"
 					description="If true, with wetting and drying, flow into a column thinner than config_spatially_variable_upwind_hmin uses the thinner of the two layers' thicknesses as its flux thickness, fading out linearly as the column thickens to config_spatially_variable_upwind_hmax.  Off by default: standard upwinding takes the upwind cell's thickness."
 					possible_values=".true. or .false."

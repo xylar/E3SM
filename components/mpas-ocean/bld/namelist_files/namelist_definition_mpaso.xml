@@ -2468,6 +2468,14 @@ Valid values: .true. or .false.
 Default: Defined in namelist_defaults.xml
 </entry>
 
+<entry id="config_drying_outflow_uses_actual_thickness" type="logical"
+	category="wetting_drying" group="wetting_drying">
+If true, the limit on drying compares the water that is in a cell with the minimum thickness and the ramp to decide whether water may flow out of it, for the column and for each layer.  If false, the thickness equivalent of land-ice pressure beyond flotation is subtracted first, so water in a cell under grounded ice well beyond flotation can't flow out.  The limit on flow into such a cell, which requires enough head to lift the ice, is the same either way.  Has no effect with config_use_ssh_gradient_wetting_drying, which has no such limit on inflow.
+
+Valid values: .true. or .false.
+Default: Defined in namelist_defaults.xml
+</entry>
+
 <entry id="config_thin_film_cap_inflow_thickness" type="logical"
 	category="wetting_drying" group="wetting_drying">
 If true, with wetting and drying, flow into a column thinner than config_spatially_variable_upwind_hmin uses the thinner of the two layers' thicknesses as its flux thickness, fading out linearly as the column thickens to config_spatially_variable_upwind_hmax.  Off by default: standard upwinding takes the upwind cell's thickness.

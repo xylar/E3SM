@@ -528,6 +528,9 @@ contains
       real (kind=RKIND) :: wct, wctNei, sshNei
       real (kind=RKIND) :: hCrit, hRampMin, hRampMax, hRampFactor
       real (kind=RKIND), dimension(:), allocatable :: sshNew, head
+      real (kind=RKIND), dimension(:), allocatable :: &
+         wctAdjustment !< added to the water column before deciding whether
+                       !< the cell is dry
 
       character (len=100) :: log_string
 
@@ -556,6 +559,20 @@ contains
         sshNew(iCell) = sshCur(iCell) + dt * divOutFlux
       enddo
 
+      ! As in RK4, the water column is reduced by the SSH equivalent of
+      ! the land-ice pressure that the cap removed, so a cell under ice
+      ! heavier than flotation looks dry, unless the option is set for the
+      ! water that is in the cell to decide.  The SSH that is compared with
+      ! neighbors is not adjusted, since RK4 adds the adjustment back.
+      allocate(wctAdjustment(nCellsAll))
+      do iCell = 1, nCellsAll
+        if (config_drying_outflow_uses_actual_thickness) then
+          wctAdjustment(iCell) = 0.0_RKIND
+        else
+          wctAdjustment(iCell) = sshLandIceAdjustment(iCell)
+        end if
+      end do
+
       hRampFactor = config_zero_drying_velocity_ramp_factor
       !$omp parallel
       !$omp do schedule(runtime) private(i, iEdge, wct, hCrit, hRampMin, hRampMax, cellNei, sshNei, wctNei)
@@ -563,11 +580,7 @@ contains
 
         if (maxLevelCell(iCell) == 0) cycle
 
-        ! As in RK4, the water column is reduced by the SSH equivalent of
-        ! the land-ice pressure that the cap removed, so a cell under ice
-        ! heavier than flotation looks dry.  The SSH that is compared with
-        ! neighbors is not adjusted, since RK4 adds the adjustment back.
-        wct = sshNew(iCell) + bottomDepth(iCell) + sshLandIceAdjustment(iCell)
+        wct = sshNew(iCell) + bottomDepth(iCell) + wctAdjustment(iCell)
         hCrit = (config_drying_min_cell_height + config_drying_safety_height) * &
                 (maxLevelCell(iCell) - minLevelCell(iCell) + 1)
                 
@@ -598,7 +611,7 @@ contains
                 if ( cellNei > nCellsAll ) cycle
                 sshNei = sshNew(cellNei)
                 wctNei = sshNew(cellNei) + bottomDepth(cellNei) + &
-                         sshLandIceAdjustment(cellNei)
+                         wctAdjustment(cellNei)
                 if ( wctNei > hCrit .and. sshNew(iCell) < sshNei ) then
                   wettingVelocityBarotropic(iEdge) = 1.0_RKIND
                 else
@@ -642,7 +655,7 @@ contains
                 if ( cellNei > nCellsAll ) cycle
                 sshNei = sshNew(cellNei)
                 wctNei = sshNew(cellNei) + bottomDepth(cellNei) + &
-                         sshLandIceAdjustment(cellNei)
+                         wctAdjustment(cellNei)
                 if ( wctNei <= hCrit .or. sshNew(iCell) >= sshNei ) then
                   wettingVelocityBarotropic(iEdge) = 0.0_RKIND
                 end if     
@@ -655,10 +668,12 @@ contains
       !$omp end do
       !$omp end parallel
 
+      deallocate(wctAdjustment)
+
       ! Water flows into a cell under ice heavier than flotation only where
       ! the neighbor's head exceeds the head that would lift the ice, the
       ! cell's head plus the excess.  Otherwise the cell, which looks dry and
-      ! so cannot drain, would trap the water.
+      ! so by default cannot drain, would trap the water.
       if (landIcePressureOn) then
         allocate(head(nCellsAll))
         do iCell = 1, nCellsAll
@@ -770,6 +785,7 @@ contains
       character (len=100) :: log_string
 
       integer:: cellDummy(2), cellCur, CellNei, nVertLevelsCell
+      logical :: subtractExcessIce
       real (kind=RKIND) :: sshCur, sshNei
       real (kind=RKIND), dimension(:), pointer :: sshCell
       real (kind=RKIND), dimension(:, :), pointer :: layerThicknessCell
@@ -825,13 +841,23 @@ contains
       sshLandIceAdjustment(:) = 0.0_RKIND
       call ocn_compute_land_ice_ssh_adjustment(landIcePressure, landIceMask, sshLandIceAdjustment, err)
 
+      ! With the option, the water that is in a layer decides whether it
+      ! drains, and the limit on inflow below keeps water out of cells under
+      ! ice heavier than flotation.  The SSH-gradient scheme has no such
+      ! limit on inflow and adds the adjustment back to the SSH, so it always
+      ! needs the adjustment.
+      subtractExcessIce = config_use_ssh_gradient_wetting_drying .or. &
+                          .not. config_drying_outflow_uses_actual_thickness
+
       !$omp parallel
       !$omp do schedule(runtime) private(k, nVertLevelsCell)
       do iCell = 1, nCellsAll
         nVertLevelsCell = maxLevelCell(iCell) - minLevelCell(iCell) + 1
         do k = minLevelCell(iCell), maxLevelCell(iCell)
-          layerThicknessCell(k, iCell) = layerThicknessCell(k, iCell) + &
-                                         sshLandIceAdjustment(iCell) / nVertLevelsCell
+          if (subtractExcessIce) then
+             layerThicknessCell(k, iCell) = layerThicknessCell(k, iCell) + &
+                                            sshLandIceAdjustment(iCell) / nVertLevelsCell
+          end if
           if ( .not. config_use_ssh_gradient_wetting_drying ) then
              call ocn_wetting_velocity_factor_on_cell_edges( &
                       wettingVelocityFactor, layerThicknessCell(k, iCell), normalVelocity, iCell, k, &
@@ -845,7 +871,7 @@ contains
       ! Water flows into a cell under ice heavier than flotation only where
       ! the neighbor's head exceeds the head that would lift the ice, the
       ! cell's head plus the excess.  Otherwise the cell, which looks dry and
-      ! so cannot drain, would trap the water.
+      ! so by default cannot drain, would trap the water.
       if (landIcePressureOn .and. .not. config_use_ssh_gradient_wetting_drying) then
         allocate(head(nCellsAll), landIcePressureHead(nCellsAll))
         call ocn_compute_land_ice_pressure_head(landIcePressure, landIcePressureHead)
